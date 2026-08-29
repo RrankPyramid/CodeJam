@@ -1,4 +1,11 @@
-import type { Agent, AgentRun, Message, SystemInfo } from "./types";
+import type {
+  Agent,
+  AgentRun,
+  AgentSnapshot,
+  Message,
+  SnapshotDiff,
+  SystemInfo,
+} from "./types";
 
 export class ApiError extends Error {
   constructor(
@@ -69,6 +76,8 @@ export const api = {
     request<{ messages: Message[] }>("/api/agents/" + id + "/messages"),
   runs: (id: string) =>
     request<{ runs: AgentRun[] }>("/api/agents/" + id + "/runs"),
+  snapshots: (id: string) =>
+    request<{ snapshots: AgentSnapshot[] }>("/api/agents/" + id + "/snapshots"),
   sendMessage: (id: string, content: string) =>
     request<{ run: AgentRun; message: Message }>(
       "/api/agents/" + id + "/messages",
@@ -78,4 +87,14 @@ export const api = {
       },
     ),
   run: (id: string) => request<{ run: AgentRun }>("/api/runs/" + id),
+  snapshotDiff: (id: string) =>
+    request<{ diff: SnapshotDiff }>("/api/snapshots/" + id + "/diff"),
+  rollbackSnapshot: (id: string) =>
+    request<{ snapshot: AgentSnapshot }>("/api/snapshots/" + id + "/rollback", {
+      method: "POST",
+    }),
+  forkSnapshot: (id: string) =>
+    request<{ snapshot: AgentSnapshot }>("/api/snapshots/" + id + "/fork", {
+      method: "POST",
+    }),
 };

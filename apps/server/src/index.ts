@@ -3,6 +3,7 @@ import { AgentService } from "./agent-service.js";
 import { createApp } from "./app.js";
 import { loadConfig, writeCodexConfig } from "./config.js";
 import { createRunner } from "./runner-factory.js";
+import { SnapshotManager } from "./snapshot-manager.js";
 import { JsonStore } from "./store.js";
 import { WorkspaceManager } from "./workspace.js";
 
@@ -12,7 +13,12 @@ await writeCodexConfig(config);
 const store = new JsonStore(path.join(config.dataDirectory, "launchpad.json"));
 const workspaces = new WorkspaceManager(config.workspaceRoot);
 const runner = createRunner(config);
-const service = new AgentService(config, store, workspaces, runner);
+const snapshots = new SnapshotManager(
+  path.join(config.dataDirectory, "snapshots"),
+  store,
+  [config.arkApiKey, config.authToken],
+);
+const service = new AgentService(config, store, workspaces, runner, snapshots);
 await service.initialize();
 
 const app = await createApp(config, service);

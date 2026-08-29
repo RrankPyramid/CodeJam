@@ -7,6 +7,8 @@ const emptyDatabase = (): Database => ({
   agents: [],
   messages: [],
   runs: [],
+  snapshots: [],
+  snapshotEvents: [],
 });
 
 export class JsonStore {
@@ -23,7 +25,13 @@ export class JsonStore {
       if (parsed.version !== 1 || !Array.isArray(parsed.agents)) {
         throw new Error("Unsupported database format");
       }
-      this.data = parsed;
+      this.data = {
+        ...parsed,
+        snapshots: Array.isArray(parsed.snapshots) ? parsed.snapshots : [],
+        snapshotEvents: Array.isArray(parsed.snapshotEvents)
+          ? parsed.snapshotEvents
+          : [],
+      };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
         throw error;

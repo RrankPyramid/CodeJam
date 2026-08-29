@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, setAuthToken } from "./api";
-import type { Agent, AgentRun, Message, SystemInfo } from "./types";
+import type {
+  Agent,
+  AgentRun,
+  AgentSnapshot,
+  Message,
+  SnapshotDiff,
+  SystemInfo,
+} from "./types";
 
 const starterPrompts = [
   "Create a small TypeScript CLI that prints a weather summary from sample JSON.",
@@ -31,6 +38,10 @@ function StatusPill({ status }: { status: Agent["status"] }) {
   );
 }
 
+function formatSnapshotKind(kind: AgentSnapshot["kind"]): string {
+  return kind.replace("_", " ");
+}
+
 function Spinner() {
   return <span className="spinner" aria-label="Loading" />;
 }
@@ -39,6 +50,9 @@ export default function App() {
   const [agents, setAgents] = useState<Agent[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
+  const [snapshots, setSnapshots] = useState<AgentSnapshot[]>([]);
+  const [snapshotDiff, setSnapshotDiff] = useState<SnapshotDiff | null>(null);
+  const [expandedSnapshotId, setExpandedSnapshotId] = useState<string | null>(null);
   const [system, setSystem] = useState<SystemInfo | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -77,6 +91,13 @@ export default function App() {
     }
   }, []);
 
+  const refreshSnapshots = useCallback(async (agentId: string) => {
+    const result = await api.snapshots(agentId);
+    if (mountedRef.current && selectedIdRef.current === agentId) {
+      setSnapshots(result.snapshots);
+    }
+  }, []);
+
   const bootstrap = useCallback(async () => {
     await Promise.all([refreshAgents(), api.system().then(setSystem)]);
   }, [refreshAgents]);
@@ -99,12 +120,19 @@ export default function App() {
   useEffect(() => {
     setActiveRun(null);
     setShowSettings(false);
+    setSnapshotDiff(null);
+    setExpandedSnapshotId(null);
     if (!selectedId) {
       setMessages([]);
+      setSnapshots([]);
       return;
     }
-    void Promise.all([refreshMessages(selectedId), api.runs(selectedId)])
-      .then(([, result]) => {
+    void Promise.all([
+      refreshMessages(selectedId),
+      refreshSnapshots(selectedId),
+      api.runs(selectedId),
+    ])
+      .then(([, , result]) => {
         if (selectedIdRef.current !== selectedId) return;
         const latest = result.runs[0] ?? null;
         setActiveRun(latest);
@@ -117,7 +145,7 @@ export default function App() {
       .catch((reason) =>
         setError(reason instanceof Error ? reason.message : String(reason)),
       );
-  }, [refreshMessages, selectedId]);
+  }, [refreshMessages, refreshSnapshots, selectedId]);
 
   useEffect(() => {
     if (selected) {
@@ -211,12 +239,75 @@ export default function App() {
         const result = await api.run(runId);
         if (selectedIdRef.current === agentId) setActiveRun(result.run);
         if (!["queued", "running"].includes(result.run.status)) {
-          await Promise.all([refreshMessages(agentId), refreshAgents()]);
+          await Promise.all([
+            refreshMessages(agentId),
+            refreshSnapshots(agentId),
+            refreshAgents(),
+          ]);
           return;
         }
       }
     } finally {
       pollingRunIds.current.delete(runId);
+    }
+  };
+
+  const showSnapshotDiff = async (snapshot: AgentSnapshot) => {
+    setError(null);
+    try {
+      if (expandedSnapshotId === snapshot.id) {
+        setExpandedSnapshotId(null);
+        setSnapshotDiff(null);
+        return;
+      }
+      const result = await api.snapshotDiff(snapshot.id);
+      setExpandedSnapshotId(snapshot.id);
+      setSnapshotDiff(result.diff);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    }
+  };
+
+  const rollbackSnapshot = async (snapshot: AgentSnapshot) => {
+    if (!selected) return;
+    if (!window.confirm("Rollback " + selected.name + " to " + snapshot.label + "?")) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await api.rollbackSnapshot(snapshot.id);
+      await Promise.all([
+        refreshAgents(),
+        refreshMessages(selected.id),
+        refreshSnapshots(selected.id),
+      ]);
+      setExpandedSnapshotId(null);
+      setSnapshotDiff(null);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const forkSnapshot = async (snapshot: AgentSnapshot) => {
+    if (!selected) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.forkSnapshot(snapshot.id);
+      await Promise.all([
+        refreshAgents(),
+        refreshMessages(selected.id),
+        refreshSnapshots(selected.id),
+      ]);
+      setExpandedSnapshotId(null);
+      setSnapshotDiff(null);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -540,6 +631,76 @@ export default function App() {
                 )}
                 <div ref={messageEnd} />
               </div>
+
+              {snapshots.length > 0 && (
+                <section className="snapshot-panel" aria-label="Workspace snapshots">
+                  <div className="snapshot-heading">
+                    <div>
+                      <span className="eyebrow">Middleware snapshots</span>
+                      <h3>Workspace timeline</h3>
+                    </div>
+                    <span>{snapshots.length} snapshots</span>
+                  </div>
+                  <div className="snapshot-list">
+                    {snapshots.slice(-8).map((snapshot) => (
+                      <article className="snapshot-item" key={snapshot.id}>
+                        <div className="snapshot-main">
+                          <span className={"snapshot-kind kind-" + snapshot.kind}>
+                            {formatSnapshotKind(snapshot.kind)}
+                          </span>
+                          <strong>{snapshot.label}</strong>
+                          <span>{formatTime(snapshot.createdAt)}</span>
+                        </div>
+                        <div className="snapshot-stats">
+                          <span>
+                            {snapshot.diffSummary.noFileChanges
+                              ? "No file changes"
+                              : snapshot.diffSummary.changedFiles + " files"}
+                          </span>
+                          <span>+{snapshot.diffSummary.additions}</span>
+                          <span>-{snapshot.diffSummary.deletions}</span>
+                        </div>
+                        <div className="snapshot-actions">
+                          <button type="button" onClick={() => void showSnapshotDiff(snapshot)}>
+                            Diff
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy || selected.status === "busy"}
+                            onClick={() => void rollbackSnapshot(snapshot)}
+                          >
+                            Rollback
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy || selected.status === "busy"}
+                            onClick={() => void forkSnapshot(snapshot)}
+                          >
+                            Fork
+                          </button>
+                        </div>
+                        {expandedSnapshotId === snapshot.id && snapshotDiff && (
+                          <div className="snapshot-diff">
+                            {snapshotDiff.files.length === 0 ? (
+                              <span>No file changes in this snapshot.</span>
+                            ) : (
+                              snapshotDiff.files.slice(0, 8).map((file) => (
+                                <div key={file.path}>
+                                  <code>{file.path}</code>
+                                  <span>{file.status}</span>
+                                  <span>
+                                    +{file.additions} / -{file.deletions}
+                                  </span>
+                                </div>
+                              ))
+                            )}
+                          </div>
+                        )}
+                      </article>
+                    ))}
+                  </div>
+                </section>
+              )}
 
               <form className="composer" onSubmit={sendMessage}>
                 <textarea

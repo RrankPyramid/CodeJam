@@ -116,6 +116,11 @@ export async function createApp(
     return { runs: service.getRuns(id) };
   });
 
+  app.get("/api/agents/:id/snapshots", async (request) => {
+    const { id } = agentIdParams.parse(request.params);
+    return { snapshots: service.getSnapshots(id) };
+  });
+
   app.post("/api/agents/:id/messages", async (request, reply) => {
     const { id } = agentIdParams.parse(request.params);
     const body = messageBody.parse(request.body);
@@ -126,6 +131,21 @@ export async function createApp(
   app.get("/api/runs/:id", async (request) => {
     const { id } = runIdParams.parse(request.params);
     return { run: service.getRun(id) };
+  });
+
+  app.get("/api/snapshots/:id/diff", async (request) => {
+    const { id } = runIdParams.parse(request.params);
+    return { diff: await service.getSnapshotDiff(id) };
+  });
+
+  app.post("/api/snapshots/:id/rollback", async (request) => {
+    const { id } = runIdParams.parse(request.params);
+    return service.rollbackToSnapshot(id);
+  });
+
+  app.post("/api/snapshots/:id/fork", async (request) => {
+    const { id } = runIdParams.parse(request.params);
+    return service.forkFromSnapshot(id);
   });
 
   if (config.nodeEnv === "production") {

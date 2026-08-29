@@ -1,5 +1,6 @@
 export type AgentStatus = "ready" | "busy" | "stopped" | "error";
 export type RunStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
+export type SnapshotKind = "pre_run" | "checkpoint" | "final" | "rollback" | "fork";
 
 export interface Agent {
   id: string;
@@ -36,6 +37,44 @@ export interface AgentRun {
     outputTokens?: number;
   } | null;
   createdAt: string;
+}
+
+export interface SnapshotDiffSummary {
+  changedFiles: number;
+  additions: number;
+  deletions: number;
+  noFileChanges: boolean;
+}
+
+export interface AgentSnapshot {
+  id: string;
+  agentId: string;
+  runId: string | null;
+  parentSnapshotId: string | null;
+  branchId: string;
+  kind: SnapshotKind;
+  label: string;
+  reason: string | null;
+  codexThreadId: string | null;
+  prompt: string | null;
+  modelVisibleSummary: string | null;
+  traceSpanId: string | null;
+  diffSummary: SnapshotDiffSummary;
+  createdAt: string;
+}
+
+export interface SnapshotDiffFile {
+  path: string;
+  status: "added" | "modified" | "deleted";
+  additions: number;
+  deletions: number;
+}
+
+export interface SnapshotDiff {
+  fromSnapshotId: string | null;
+  toSnapshotId: string;
+  files: SnapshotDiffFile[];
+  summary: SnapshotDiffSummary;
 }
 
 export interface SystemInfo {

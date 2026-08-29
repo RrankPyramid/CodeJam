@@ -593,7 +593,7 @@ textarea:focus {
   border-radius: 17px;
   overflow: hidden;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
 }
 
 .playground-topbar {
@@ -822,6 +822,143 @@ textarea:focus {
   padding: 10px 12px;
   color: #9e4545;
   font-size: 11px;
+}
+
+.snapshot-panel {
+  border-top: 1px solid #e1dfd8;
+  background: #fbfaf7;
+  padding: 12px max(22px, calc((100% - 880px) / 2));
+}
+
+.snapshot-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 9px;
+}
+
+.snapshot-heading h3 {
+  margin: 2px 0 0;
+  font-size: 13px;
+}
+
+.snapshot-heading > span {
+  color: #8b8c84;
+  font-size: 9px;
+}
+
+.snapshot-list {
+  display: grid;
+  gap: 7px;
+  max-height: 170px;
+  overflow-y: auto;
+}
+
+.snapshot-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 11px;
+  border: 1px solid #e3e1da;
+  border-radius: 8px;
+  background: white;
+  padding: 8px 9px;
+}
+
+.snapshot-main {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.snapshot-main strong {
+  min-width: 0;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.snapshot-main > span:last-child,
+.snapshot-stats {
+  color: #8c8d85;
+  font-size: 9px;
+}
+
+.snapshot-kind {
+  flex: 0 0 auto;
+  border-radius: 999px;
+  padding: 3px 7px;
+  background: #eeeeea;
+  color: #62635d;
+  font-size: 8px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.kind-checkpoint {
+  background: #e5f2ee;
+  color: #28775a;
+}
+
+.kind-final {
+  background: #e8e4fb;
+  color: #5640bc;
+}
+
+.kind-rollback,
+.kind-fork {
+  background: #fff1d7;
+  color: #8b641d;
+}
+
+.snapshot-stats,
+.snapshot-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+
+.snapshot-actions button {
+  border: 1px solid #dedbd2;
+  border-radius: 7px;
+  min-height: 26px;
+  padding: 0 8px;
+  background: #f7f6f1;
+  color: #55564f;
+  font-size: 9px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.snapshot-actions button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.snapshot-diff {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 5px;
+  border-top: 1px solid #eceae3;
+  padding-top: 8px;
+  color: #73746c;
+  font-size: 10px;
+}
+
+.snapshot-diff div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 70px 70px;
+  gap: 8px;
+}
+
+.snapshot-diff code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .composer {

@@ -2,13 +2,16 @@ import { randomUUID } from "node:crypto";
 import type { AppConfig } from "./config.js";
 import { isArkConfigured } from "./config.js";
 import { HttpError, RunCancelledError } from "./errors.js";
+import { SnapshotManager } from "./snapshot-manager.js";
 import { JsonStore } from "./store.js";
 import type {
   Agent,
   AgentRun,
   AgentRunner,
+  AgentSnapshot,
   CreateAgentInput,
   Message,
+  SnapshotDiff,
   UpdateAgentInput,
 } from "./types.js";
 import { WorkspaceManager } from "./workspace.js";
@@ -24,11 +27,13 @@ export class AgentService {
     private readonly store: JsonStore,
     private readonly workspaces: WorkspaceManager,
     private readonly runner: AgentRunner,
+    private readonly snapshots: SnapshotManager,
   ) {}
 
   async initialize(): Promise<void> {
     await this.store.initialize();
     await this.workspaces.initialize();
+    await this.snapshots.initialize();
     await this.store.mutate((database) => {
       for (const run of database.runs) {
         if (run.status === "queued" || run.status === "running") {
@@ -150,6 +155,51 @@ export class AgentService {
       .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
   }
 
+  getSnapshots(agentId: string): AgentSnapshot[] {
+    this.getAgent(agentId);
+    return this.snapshots.listAgentSnapshots(agentId).map(publicSnapshot);
+  }
+
+  async getSnapshotDiff(snapshotId: string): Promise<SnapshotDiff> {
+    return this.snapshots.diff(snapshotId);
+  }
+
+  async rollbackToSnapshot(snapshotId: string): Promise<{ snapshot: AgentSnapshot }> {
+    const target = this.snapshots.getSnapshot(snapshotId);
+    const agent = this.getAgent(target.agentId);
+    if (agent.status === "busy") {
+      throw new HttpError(409, "Stop the active run before rolling back");
+    }
+    const snapshot = await this.snapshots.rollbackTo(snapshotId, agent);
+    await this.store.mutate((database) => {
+      const storedAgent = database.agents.find((item) => item.id === agent.id);
+      if (!storedAgent) return;
+      storedAgent.codexThreadId = snapshot.codexThreadId;
+      storedAgent.lastError = null;
+      storedAgent.status = "ready";
+      storedAgent.updatedAt = now();
+    });
+    return { snapshot: publicSnapshot(snapshot) };
+  }
+
+  async forkFromSnapshot(snapshotId: string): Promise<{ snapshot: AgentSnapshot }> {
+    const target = this.snapshots.getSnapshot(snapshotId);
+    const agent = this.getAgent(target.agentId);
+    if (agent.status === "busy") {
+      throw new HttpError(409, "Stop the active run before forking");
+    }
+    const snapshot = await this.snapshots.forkFrom(snapshotId, agent);
+    await this.store.mutate((database) => {
+      const storedAgent = database.agents.find((item) => item.id === agent.id);
+      if (!storedAgent) return;
+      storedAgent.codexThreadId = snapshot.codexThreadId;
+      storedAgent.lastError = null;
+      storedAgent.status = "ready";
+      storedAgent.updatedAt = now();
+    });
+    return { snapshot: publicSnapshot(snapshot) };
+  }
+
   async sendMessage(
     agentId: string,
     prompt: string,
@@ -233,12 +283,28 @@ export class AgentService {
   }
 
   private async executeRun(agentAtStart: Agent, run: AgentRun): Promise<void> {
+    const checkpointFilePath = await this.snapshots.prepareCheckpointChannel(
+      agentAtStart.workspacePath,
+    );
+    await this.snapshots.beginRun({
+      agent: agentAtStart,
+      runId: run.id,
+      prompt: run.prompt,
+    });
     await this.store.mutate((database) => {
       const storedRun = database.runs.find((item) => item.id === run.id);
       if (storedRun) {
         storedRun.status = "running";
         storedRun.startedAt = now();
       }
+    });
+    const checkpointWatcher = this.snapshots.watchCheckpointFile({
+      agentId: agentAtStart.id,
+      runId: run.id,
+      workspacePath: agentAtStart.workspacePath,
+      checkpointFilePath,
+      codexThreadId: agentAtStart.codexThreadId,
+      prompt: run.prompt,
     });
     try {
       if (this.cancellationRequests.has(agentAtStart.id)) {
@@ -249,6 +315,19 @@ export class AgentService {
         workspacePath: agentAtStart.workspacePath,
         prompt: run.prompt,
         threadId: agentAtStart.codexThreadId,
+        checkpointFilePath,
+      });
+      await checkpointWatcher.stop();
+      await this.snapshots.finalizeRun({
+        agentId: agentAtStart.id,
+        runId: run.id,
+        workspacePath: agentAtStart.workspacePath,
+        label: "Run completed",
+        reason: "Agent run completed successfully.",
+        codexThreadId: result.threadId,
+        prompt: run.prompt,
+        modelVisibleSummary: result.output,
+        usage: result.usage,
       });
       const completedAt = now();
       await this.store.mutate((database) => {
@@ -273,9 +352,21 @@ export class AgentService {
         agent.updatedAt = completedAt;
       });
     } catch (error) {
+      await checkpointWatcher.stop();
       const completedAt = now();
       const cancelled = error instanceof RunCancelledError;
       const message = error instanceof Error ? error.message : String(error);
+      await this.snapshots.finalizeRun({
+        agentId: agentAtStart.id,
+        runId: run.id,
+        workspacePath: agentAtStart.workspacePath,
+        label: cancelled ? "Run cancelled" : "Run failed",
+        reason: message,
+        codexThreadId: agentAtStart.codexThreadId,
+        prompt: run.prompt,
+        modelVisibleSummary: message,
+        usage: null,
+      });
       await this.store.mutate((database) => {
         const storedRun = database.runs.find((item) => item.id === run.id);
         const agent = database.agents.find((item) => item.id === agentAtStart.id);
@@ -323,4 +414,11 @@ export class AgentService {
       this.cancellationRequests.delete(agentId);
     }
   }
+}
+
+function publicSnapshot(snapshot: AgentSnapshot): AgentSnapshot {
+  return {
+    ...snapshot,
+    workspaceRef: "",
+  };
 }

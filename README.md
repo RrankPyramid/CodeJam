@@ -27,9 +27,24 @@ Volcengine ECS.
 - React and TypeScript Web UI
 - Agent create, edit, start, stop, delete, and multi-turn chat
 - Fastify control plane with asynchronous Run state
+- Middleware-native workspace snapshots with rollback, fork, and task checkpoints
 - Persistent Agent workspaces and Codex sessions
 - Disposable Docker, Colima, or Podman container for each local turn
 - Docker and Terraform deployment paths for Volcengine ECS
+
+## Selected hackathon track
+
+This repository is extending the Starter Kit with middleware-native workspace
+version control. Instead of asking Agents to call `git` as an external tool, the
+harness creates pre-run, mid-run, and final snapshots for Agent workspaces.
+Agents can request named task checkpoints through the harness channel, while the
+middleware owns storage, diffing, rollback, fork, and resume context.
+
+The lightweight design borrows LangGraph's checkpoint, thread, time-travel, and
+fork concepts without adding LangGraph as a runtime dependency. The value is
+deterministic recovery: users can give Agents more autonomy on long tasks
+because the platform can inspect, revert, fork, and continue from known
+workspace checkpoints.
 
 ## Requirements
 
@@ -243,6 +258,7 @@ docker compose config
 - [Local POC](docs/LOCAL_POC.md)
 - [Deployment](docs/DEPLOYMENT.md)
 - [Hackathon extension guide](docs/HACKATHON_EXTENSION_GUIDE.md)
+- [Glass Box trace and audit KB](docs/KB_GLASS_BOX_TRACE_AUDIT.md)
 - [Security policy](SECURITY.md)
 - [Contributing](CONTRIBUTING.md)
 
