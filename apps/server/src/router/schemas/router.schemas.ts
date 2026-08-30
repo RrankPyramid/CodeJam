@@ -6,6 +6,8 @@ import { taskIdSchema } from "./task.schemas.js";
 const nonEmptyStringSchema = z.string().trim().min(1);
 const fileVersionSchema = z.number().int().nonnegative();
 
+export const listRequestSchema = z.strictObject({ kind: z.literal("list") });
+
 export const fetchRequestSchema = z.strictObject({ kind: z.literal("fetch"), paths: uniquePaths(pathSchema, (path) => path).min(1) });
 
 export const commitRequestSchema = z.strictObject({
@@ -19,7 +21,7 @@ export const doneRequestSchema = z.strictObject({ kind: z.literal("done")});
 export const createTasksRequestSchema = z.strictObject({ kind: z.literal("create_tasks"), tasks: z.array(newTaskSchema).min(1).max(256) });
 
 export const requestSchema = z.discriminatedUnion("kind", [
-  fetchRequestSchema, commitRequestSchema,
+  listRequestSchema, fetchRequestSchema, commitRequestSchema,
   doneRequestSchema, createTasksRequestSchema,
 ]);
 
@@ -35,6 +37,7 @@ export const envelopeSchema = z.strictObject({
 const movedFileSchema = z.strictObject({ path: pathSchema, had: fileVersionSchema, now: fileVersionSchema });
 
 export const responseSchema = z.union([
+  z.strictObject({ ok: z.literal(true), kind: z.literal("files"), files: z.array(fileRefSchema) }),
   z.strictObject({ ok: z.literal(true), kind: z.literal("file"), path: pathSchema, version: fileVersionSchema, content: z.string() }),
   z.strictObject({ ok: z.literal(true), kind: z.literal("committed") }),
   z.strictObject({ ok: z.literal(false), code: z.literal("NOT_FOUND"), path: pathSchema }),

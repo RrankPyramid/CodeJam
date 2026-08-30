@@ -292,6 +292,32 @@ describe("FileStore", () => {
     ]);
   });
 
+  it("lists visible files by path and version without recording a read", async () => {
+    const { store, files } = await createStore();
+    expect(await files.list()).toEqual({ ok: true, kind: "files", files: [] });
+
+    await seedFile(store, "repoB/api.ts", "backend");
+    await seedFile(store, "repoA/page.tsx", "frontend");
+    expect(await files.list()).toEqual({
+      ok: true,
+      kind: "files",
+      files: [
+        { path: "repoA/page.tsx", version: 1 },
+        { path: "repoB/api.ts", version: 1 },
+      ],
+    });
+    expect(readSet(store, "agent-1")).toEqual({});
+
+    await files.commit("agent-1", "task-1", [
+      { path: "repoA/page.tsx", content: "", based_on: 1, delete: true },
+    ]);
+    expect(await files.list()).toEqual({
+      ok: true,
+      kind: "files",
+      files: [{ path: "repoB/api.ts", version: 1 }],
+    });
+  });
+
   it("reports a missing file rather than inventing a version", async () => {
     const { files } = await createStore();
     expect(await files.fetch("agent-1", "repoA/nope.ts")).toEqual({

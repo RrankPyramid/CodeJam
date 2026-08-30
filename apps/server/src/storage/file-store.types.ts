@@ -30,6 +30,8 @@ export interface StoredEvent {
   createdAt: string;
 }
 
+export type ListResult = { ok: true; kind: "files"; files: FileRef[] };
+
 export type FetchResult =
   | { ok: true; kind: "file"; path: string; version: number; content: string }
   | { ok: false; code: "NOT_FOUND"; path: string };

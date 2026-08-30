@@ -6,6 +6,7 @@ import type {
   FetchResult,
   FileRef,
   FileWrite,
+  ListResult,
   MovedFile,
   StoredEventType,
   StoredFile,
@@ -56,6 +57,14 @@ function appendEvent(
 
 export class FileStore {
   constructor(private readonly store: JsonStore) {}
+
+  async list(): Promise<ListResult> {
+    const files = Object.values(this.store.snapshot().files)
+      .filter((file) => !file.deleted)
+      .map((file) => ({ path: file.path, version: file.version }))
+      .sort((left, right) => left.path.localeCompare(right.path));
+    return { ok: true, kind: "files", files };
+  }
 
   async fetch(agent: string, rawPath: string): Promise<FetchResult> {
     const path = normalizePath(rawPath);

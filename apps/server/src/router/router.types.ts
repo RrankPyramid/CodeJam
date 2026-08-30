@@ -5,10 +5,12 @@ import {
   doneRequestSchema,
   envelopeSchema,
   fetchRequestSchema,
+  listRequestSchema,
   requestSchema,
   responseSchema,
 } from "./schemas/router.schemas.js";
 
+export type ListRequest = z.infer<typeof listRequestSchema>;
 export type FetchRequest = z.infer<typeof fetchRequestSchema>;
 export type CommitRequest = z.infer<typeof commitRequestSchema>;
 export type CreateTasksRequest = z.infer<typeof createTasksRequestSchema>;

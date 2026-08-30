@@ -17,6 +17,12 @@ describe("router schemas", () => {
       task_id: null,
       body: { kind: "fetch", paths: ["src/App.tsx"] },
     }).success).toBe(true);
+    expect(envelopeSchema.safeParse({
+      msg_id: messageId,
+      agent: "frontend",
+      task_id: null,
+      body: { kind: "list" },
+    }).success).toBe(true);
   });
 
   it("rejects unknown fields and malformed deduplication keys", () => {
@@ -41,6 +47,15 @@ describe("router schemas", () => {
       task_id: "task-1",
       body: { kind: "intent", writes: ["src/App.tsx", "src/App.tsx"] },
     }).success).toBe(false);
+  });
+
+  it("accepts a list of path-and-version file refs", () => {
+    const parsed = responseSchema.safeParse({
+      ok: true,
+      kind: "files",
+      files: [{ path: "src/App.tsx", version: 3 }],
+    });
+    expect(parsed.success).toBe(true);
   });
 
   it("requires stale responses to identify moved paths", () => {
