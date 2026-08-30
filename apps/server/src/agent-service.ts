@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { AppConfig } from "./config.js";
 import { isArkConfigured } from "./config.js";
 import { HttpError, RunCancelledError } from "./errors.js";
+import { summarizePrompt } from "./snapshot-labels.js";
 import { SnapshotManager } from "./snapshot-manager.js";
 import { JsonStore } from "./store.js";
 import { TraceRecorder } from "./trace-recorder.js";
@@ -395,8 +396,8 @@ export class AgentService {
           agentId: agentAtStart.id,
           runId: run.id,
           workspacePath: agentAtStart.workspacePath,
-          label: "Run completed",
-          reason: "Agent run completed successfully.",
+          label: "Completed: " + summarizePrompt(run.prompt),
+          reason: "The Agent finished this task.",
           codexThreadId: result.threadId,
           prompt: run.prompt,
           modelVisibleSummary: result.output,
@@ -458,7 +459,8 @@ export class AgentService {
         agentId: agentAtStart.id,
         runId: run.id,
         workspacePath: agentAtStart.workspacePath,
-        label: cancelled ? "Run cancelled" : "Run failed",
+        label:
+          (cancelled ? "Cancelled: " : "Failed: ") + summarizePrompt(run.prompt),
         reason: message,
         codexThreadId: agentAtStart.codexThreadId,
         prompt: run.prompt,

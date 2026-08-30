@@ -833,7 +833,7 @@ export default function App() {
                           <span className={"snapshot-kind kind-" + snapshot.kind}>
                             {formatSnapshotKind(snapshot.kind)}
                           </span>
-                          <strong>{snapshot.label}</strong>
+                          <strong title={snapshot.label}>{snapshot.label}</strong>
                           <span>{formatTime(snapshot.createdAt)}</span>
                         </div>
                         <div className="snapshot-stats">

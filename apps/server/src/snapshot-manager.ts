@@ -12,6 +12,7 @@ import {
 import path from "node:path";
 import { HttpError } from "./errors.js";
 import type { Redactor } from "./redact.js";
+import { snapshotPointPhrase, summarizePrompt } from "./snapshot-labels.js";
 import { JsonStore } from "./store.js";
 import type { SpanContext, TraceRecorder } from "./trace-recorder.js";
 import type {
@@ -107,8 +108,8 @@ export class SnapshotManager {
       runId: input.runId,
       workspacePath: input.agent.workspacePath,
       kind: "pre_run",
-      label: "Run start",
-      reason: "Snapshot before the Agent run started.",
+      label: "Before: " + summarizePrompt(input.prompt),
+      reason: "Workspace as it was before this task started.",
       codexThreadId: input.agent.codexThreadId,
       prompt: input.prompt,
       traceSpanId: input.traceSpanId ?? null,
@@ -201,8 +202,8 @@ export class SnapshotManager {
       runId: null,
       workspacePath: agent.workspacePath,
       kind: "rollback",
-      label: "Rolled back to " + target.label,
-      reason: "User restored snapshot " + target.id,
+      label: "Rolled back to " + snapshotPointPhrase(target),
+      reason: "You restored the workspace to " + snapshotPointPhrase(target) + ".",
       codexThreadId: target.codexThreadId,
       prompt: target.prompt,
       modelVisibleSummary: target.modelVisibleSummary,
@@ -230,8 +231,8 @@ export class SnapshotManager {
       runId: null,
       workspacePath: agent.workspacePath,
       kind: "fork",
-      label: "Fork from " + target.label,
-      reason: "User forked snapshot " + target.id,
+      label: "Forked from " + snapshotPointPhrase(target),
+      reason: "You started a new timeline from " + snapshotPointPhrase(target) + ".",
       codexThreadId: target.codexThreadId,
       prompt: target.prompt,
       modelVisibleSummary: target.modelVisibleSummary,
