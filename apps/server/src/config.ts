@@ -44,6 +44,12 @@ const envSchema = z.object({
     .string()
     .url()
     .default("https://ark.cn-beijing.volces.com/api/v3"),
+  // Semantic policy layer. "auto" enables it whenever Ark is configured and we
+  // are not running tests, so the suite never reaches the network.
+  POLICY_SEMANTIC: z.enum(["auto", "on", "off"]).default("auto"),
+  POLICY_MODEL: z.string().optional(),
+  POLICY_TIMEOUT_MS: z.coerce.number().int().min(500).max(30_000).default(15_000),
+  POLICY_MIN_CONFIDENCE: z.coerce.number().min(0).max(1).default(0.7),
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
 });
 
@@ -87,6 +93,10 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env) {
     arkApiKey: env.ARK_API_KEY?.trim() ?? "",
     arkModel: env.ARK_MODEL?.trim() ?? "",
     arkBaseUrl: env.ARK_BASE_URL.replace(/\/+$/, ""),
+    policySemantic: env.POLICY_SEMANTIC,
+    policyModel: env.POLICY_MODEL?.trim() || env.ARK_MODEL?.trim() || "",
+    policyTimeoutMs: env.POLICY_TIMEOUT_MS,
+    policyMinConfidence: env.POLICY_MIN_CONFIDENCE,
     nodeEnv: env.NODE_ENV,
   };
 }

@@ -2,12 +2,14 @@ import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { promisify } from "node:util";
 import type { AppConfig } from "./config.js";
 import { buildCodexArgs, parseCodexEventLine } from "./codex-runner.js";
-import { RunCancelledError } from "./errors.js";
+import { RunCancelledError, RuntimeActionBlockedError } from "./errors.js";
 import type {
+  ActionVerdict,
   AgentRunner,
   RunUsage,
   RunnerRequest,
   RunnerResult,
+  RuntimeActionEvent,
 } from "./types.js";
 
 const execFileAsync = promisify(execFile);
@@ -18,6 +20,7 @@ interface ActiveContainer {
   cancelled: boolean;
   timedOut: boolean;
   outputExceeded: boolean;
+  blocked: RuntimeActionBlockedError | null;
   settled: Promise<void>;
   termination: Promise<void> | null;
 }
@@ -161,6 +164,7 @@ export class ContainerCodexRunner implements AgentRunner {
       cancelled: false,
       timedOut: false,
       outputExceeded: false,
+      blocked: null,
       settled,
       termination: null,
     };
@@ -172,6 +176,39 @@ export class ContainerCodexRunner implements AgentRunner {
       usage: null,
       errors: [],
     };
+
+    // Runtime gate: the Agent's own actions are evaluated as the Runtime
+    // reports them. A denied action terminates the container so nothing
+    // further in this turn executes.
+    // A verdict can arrive after the event that triggered it, so the Run must
+    // not be reported successful while one is still outstanding.
+    const pendingVerdicts = new Set<Promise<void>>();
+
+    const applyVerdict = (event: RuntimeActionEvent, verdict: ActionVerdict): void => {
+      if (verdict.effect === "deny" && !active.blocked) {
+        active.blocked = new RuntimeActionBlockedError(
+          event.command,
+          verdict.ruleId,
+          verdict.reason,
+        );
+        void this.removeContainer(active);
+      }
+    };
+
+    const handleAction = (event: RuntimeActionEvent): void => {
+      if (!request.onRuntimeAction) return;
+      const verdict = request.onRuntimeAction(event);
+      if (!(verdict instanceof Promise)) {
+        applyVerdict(event, verdict);
+        return;
+      }
+      const pending = verdict
+        .then((resolved) => applyVerdict(event, resolved))
+        .catch(() => undefined)
+        .finally(() => pendingVerdicts.delete(pending));
+      pendingVerdicts.add(pending);
+    };
+
     let stdout = "";
     let stderr = "";
     let totalBytes = 0;
@@ -187,7 +224,7 @@ export class ContainerCodexRunner implements AgentRunner {
         stdout += chunk.toString("utf8");
         const lines = stdout.split(/\r?\n/);
         stdout = lines.pop() ?? "";
-        for (const line of lines) parseCodexEventLine(line, parsed);
+        for (const line of lines) parseCodexEventLine(line, parsed, handleAction);
       } else {
         stderr += chunk.toString("utf8");
         if (stderr.length > 16_384) stderr = stderr.slice(-16_384);
@@ -208,7 +245,9 @@ export class ContainerCodexRunner implements AgentRunner {
         child.once("error", reject);
         child.once("close", (code) => resolve(code ?? 1));
       });
-      if (stdout.trim()) parseCodexEventLine(stdout.trim(), parsed);
+      if (stdout.trim()) parseCodexEventLine(stdout.trim(), parsed, handleAction);
+      if (pendingVerdicts.size > 0) await Promise.all([...pendingVerdicts]);
+      if (active.blocked) throw active.blocked;
       if (active.cancelled) throw new RunCancelledError();
       if (active.timedOut) {
         throw new Error("Runtime timed out after " + this.config.codexTimeoutMs + " ms");

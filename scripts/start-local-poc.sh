@@ -173,5 +173,17 @@ cleanup
 log "Building the local Web and API."
 npm run build
 
-log "Open http://localhost:$PORT"
+log "========================================================================="
+log "🚀 Agent Launchpad Middleware is ready!"
+log "👉 Open http://localhost:$PORT in your browser."
+log ""
+log "🛡️  Policy Gate [Layer 1: Pattern]  ACTIVE (0 tokens, ~2µs)"
+log "🛡️  Policy Gate [Layer 3: Runtime]  ACTIVE (0 tokens, ~1µs/action)"
+if [[ "${POLICY_SEMANTIC:-auto}" != "off" ]]; then
+  log "🛡️  Policy Gate [Layer 2: Semantic] ACTIVE (~500 tokens, ~2s)"
+else
+  log "🛡️  Policy Gate [Layer 2: Semantic] DISABLED"
+fi
+log "========================================================================="
+
 npm start

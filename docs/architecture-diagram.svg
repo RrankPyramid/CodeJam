@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 700" width="900" height="700">
+  <!-- Background -->
+  <rect width="100%" height="100%" fill="#0d1117" />
+  
+  <!-- Definitions for Arrowheads -->
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#8b949e" />
+    </marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#3fb950" />
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#f85149" />
+    </marker>
+  </defs>
+
+  <!-- Title -->
+  <text x="450" y="40" font-family="sans-serif" font-size="22" font-weight="bold" fill="#ffffff" text-anchor="middle">Agent Launchpad — Three-Layer Policy Gate Middleware</text>
+
+  <!-- Legend -->
+  <rect x="700" y="60" width="180" height="90" rx="4" fill="#21262d" stroke="#30363d" stroke-width="1"/>
+  <text x="710" y="80" font-family="sans-serif" font-size="12" font-weight="bold" fill="#c9d1d9">Legend</text>
+  <line x1="710" y1="95" x2="740" y2="95" stroke="#3fb950" stroke-width="2" marker-end="url(#arrow-green)" />
+  <text x="750" y="99" font-family="sans-serif" font-size="12" fill="#c9d1d9">Allow Path</text>
+  <line x1="710" y1="115" x2="740" y2="115" stroke="#f85149" stroke-width="2" marker-end="url(#arrow-red)" />
+  <text x="750" y="119" font-family="sans-serif" font-size="12" fill="#c9d1d9">Deny Path</text>
+  <line x1="710" y1="135" x2="740" y2="135" stroke="#8b949e" stroke-width="2" stroke-dasharray="4,4" />
+  <text x="750" y="139" font-family="sans-serif" font-size="12" fill="#c9d1d9">Trust Boundary</text>
+
+  <!-- Trust Boundaries -->
+  <line x1="40" y1="230" x2="860" y2="230" stroke="#8b949e" stroke-width="2" stroke-dasharray="6,4" />
+  <text x="850" y="225" font-family="sans-serif" font-size="12" font-style="italic" fill="#8b949e" text-anchor="end">[Trust Boundary 1]</text>
+  
+  <line x1="40" y1="450" x2="860" y2="450" stroke="#8b949e" stroke-width="2" stroke-dasharray="6,4" />
+  <text x="850" y="445" font-family="sans-serif" font-size="12" font-style="italic" fill="#8b949e" text-anchor="end">[Trust Boundary 2: Container Sandbox]</text>
+
+  <!-- Main Flow Nodes -->
+  <!-- Browser -->
+  <rect x="100" y="80" width="200" height="40" rx="6" fill="#21262d" stroke="#30363d" stroke-width="2"/>
+  <text x="200" y="105" font-family="sans-serif" font-size="14" font-weight="bold" fill="#c9d1d9" text-anchor="middle">Browser (React Playground)</text>
+
+  <!-- Fastify API Boundary -->
+  <rect x="100" y="160" width="200" height="40" rx="6" fill="#21262d" stroke="#30363d" stroke-width="2"/>
+  <text x="200" y="185" font-family="sans-serif" font-size="14" font-weight="bold" fill="#c9d1d9" text-anchor="middle">Fastify API Boundary</text>
+
+  <!-- AgentService -->
+  <rect x="100" y="260" width="200" height="40" rx="6" fill="#21262d" stroke="#30363d" stroke-width="2"/>
+  <text x="200" y="285" font-family="sans-serif" font-size="14" font-weight="bold" fill="#c9d1d9" text-anchor="middle">AgentService</text>
+
+  <!-- PolicyGate Box -->
+  <rect x="360" y="240" width="480" height="185" rx="6" fill="transparent" stroke="#8b949e" stroke-width="1" stroke-dasharray="4,4"/>
+  <text x="370" y="255" font-family="sans-serif" font-size="13" font-weight="bold" fill="#8b949e">PolicyGate</text>
+
+  <!-- Layer 1 -->
+  <rect x="380" y="265" width="440" height="40" rx="4" fill="#21262d" stroke="#58a6ff" stroke-width="2"/>
+  <text x="390" y="283" font-family="sans-serif" font-size="13" font-weight="bold" fill="#58a6ff">Layer 1: Pattern Rules</text>
+  <text x="540" y="283" font-family="sans-serif" font-size="12" fill="#8b949e">(deterministic, 0 tokens, ~2µs)</text>
+  <text x="390" y="298" font-family="sans-serif" font-size="12" fill="#c9d1d9">3 deny rules + 1 default-allow</text>
+
+  <!-- Layer 2 -->
+  <rect x="380" y="325" width="440" height="40" rx="4" fill="#21262d" stroke="#d29922" stroke-width="2"/>
+  <text x="390" y="343" font-family="sans-serif" font-size="13" font-weight="bold" fill="#d29922">Layer 2: Semantic Classifier</text>
+  <text x="575" y="343" font-family="sans-serif" font-size="12" fill="#8b949e">(model-judged, ~500 tokens, ~3s)</text>
+  <text x="390" y="358" font-family="sans-serif" font-size="12" fill="#c9d1d9">4 intent categories via BytePlus ModelArk</text>
+
+  <!-- Decision -->
+  <rect x="380" y="385" width="440" height="30" rx="4" fill="#21262d" stroke="#30363d" stroke-width="2"/>
+  <text x="600" y="405" font-family="sans-serif" font-size="13" font-weight="bold" fill="#c9d1d9" text-anchor="middle">Decision: <tspan fill="#3fb950">allow</tspan> / <tspan fill="#f85149">deny</tspan></text>
+
+  <!-- AgentRunner -->
+  <rect x="100" y="480" width="200" height="40" rx="6" fill="#21262d" stroke="#30363d" stroke-width="2"/>
+  <text x="200" y="505" font-family="sans-serif" font-size="14" font-weight="bold" fill="#c9d1d9" text-anchor="middle">AgentRunner (Codex CLI)</text>
+
+  <!-- Layer 3 -->
+  <rect x="360" y="465" width="480" height="70" rx="4" fill="#21262d" stroke="#58a6ff" stroke-width="2"/>
+  <text x="370" y="485" font-family="sans-serif" font-size="13" font-weight="bold" fill="#58a6ff">Layer 3: Runtime Action Gate</text>
+  <text x="570" y="485" font-family="sans-serif" font-size="12" fill="#8b949e">(per command, 0 tokens)</text>
+  <text x="370" y="505" font-family="sans-serif" font-size="12" fill="#c9d1d9">5 action rules + injected instruction detection</text>
+  <text x="370" y="525" font-family="sans-serif" font-size="12" fill="#c9d1d9">Semantic escalation on read content (max 4/Run)</text>
+
+  <!-- JSON Store and Audit Trail -->
+  <rect x="50" y="600" width="160" height="40" rx="6" fill="#21262d" stroke="#30363d" stroke-width="2"/>
+  <text x="130" y="625" font-family="sans-serif" font-size="14" font-weight="bold" fill="#c9d1d9" text-anchor="middle">JSON Store (persist)</text>
+
+  <rect x="290" y="600" width="300" height="40" rx="6" fill="#21262d" stroke="#3fb950" stroke-width="2"/>
+  <text x="440" y="625" font-family="sans-serif" font-size="14" font-weight="bold" fill="#c9d1d9" text-anchor="middle">Audit Trail (trace events + runtime actions)</text>
+
+  <!-- Arrows -->
+  <line x1="200" y1="120" x2="200" y2="155" stroke="#8b949e" stroke-width="2" marker-end="url(#arrow)" />
+  <line x1="200" y1="200" x2="200" y2="255" stroke="#8b949e" stroke-width="2" marker-end="url(#arrow)" />
+  
+  <!-- AgentService to PolicyGate -->
+  <line x1="300" y1="280" x2="375" y2="280" stroke="#8b949e" stroke-width="2" marker-end="url(#arrow)" />
+  
+  <!-- Inside PolicyGate -->
+  <line x1="600" y1="305" x2="600" y2="320" stroke="#8b949e" stroke-width="2" marker-end="url(#arrow)" />
+  <text x="610" y="317" font-family="sans-serif" font-size="10" fill="#8b949e">(only if pass)</text>
+  
+  <line x1="600" y1="365" x2="600" y2="380" stroke="#8b949e" stroke-width="2" marker-end="url(#arrow)" />
+  <text x="610" y="377" font-family="sans-serif" font-size="10" fill="#8b949e">(only if pass)</text>
+
+  <!-- Decision Allow to AgentRunner -->
+  <path d="M 600 415 L 600 435 L 200 435 L 200 475" fill="none" stroke="#3fb950" stroke-width="2" marker-end="url(#arrow-green)" />
+  <text x="210" y="425" font-family="sans-serif" font-size="12" font-weight="bold" fill="#3fb950">[if allow]</text>
+  
+  <!-- AgentRunner to Layer 3 -->
+  <line x1="300" y1="500" x2="355" y2="500" stroke="#8b949e" stroke-width="2" marker-end="url(#arrow)" />
+  
+  <!-- AgentRunner to JSON Store -->
+  <path d="M 200 520 L 200 560 L 130 560 L 130 595" fill="none" stroke="#8b949e" stroke-width="2" marker-end="url(#arrow)" />
+  
+  <!-- JSON Store to Audit Trail -->
+  <line x1="210" y1="620" x2="285" y2="620" stroke="#8b949e" stroke-width="2" marker-end="url(#arrow)" />
+
+</svg>
