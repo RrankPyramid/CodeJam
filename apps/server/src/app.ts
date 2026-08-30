@@ -7,6 +7,9 @@ import { z } from "zod";
 import type { AppConfig } from "./config.js";
 import { HttpError } from "./errors.js";
 import type { AgentService } from "./agent-service.js";
+import type { GraphConfigurationService } from "./graph-configuration.js";
+import type { KnowledgeGraphService } from "./knowledge-graph.js";
+import { MiddlewareStoreError } from "./middleware-validation.js";
 
 const agentIdParams = z.object({ id: z.string().uuid() });
 const runIdParams = z.object({ id: z.string().uuid() });
@@ -22,10 +25,25 @@ const updateAgentBody = createAgentBody.partial().refine(
 const messageBody = z.object({
   content: z.string().trim().min(1).max(50_000),
 });
+const graphNodeBody = z.object({
+  type: z.enum(["human", "asset", "data_category"]),
+  label: z.string().trim().min(1).max(120),
+  riskLevel: z.enum(["low", "medium", "high", "critical"]).optional(),
+  riskWeight: z.number().int().min(0).max(100).optional(),
+  classification: z.enum(["public", "internal", "confidential", "restricted"]),
+  metadata: z.record(z.string(), z.unknown()).optional(),
+});
+const graphRelationshipBody = z.object({
+  sourceId: z.string().min(3).max(180),
+  targetId: z.string().min(3).max(180),
+  relation: z.enum(["OWNS", "CAN_READ", "CAN_WRITE", "CAN_CALL", "CAN_USE", "DEPLOYS_TO", "PROCESSES", "CONTAINS"]),
+});
 
 export async function createApp(
   config: AppConfig,
   service: AgentService,
+  graph?: KnowledgeGraphService,
+  graphConfiguration?: GraphConfigurationService,
 ): Promise<FastifyInstance> {
   const app = Fastify({
     logger: {
@@ -84,6 +102,38 @@ export async function createApp(
     const { id } = agentIdParams.parse(request.params);
     return { agent: service.getAgent(id) };
   });
+
+  if (graph && graphConfiguration) {
+    app.get("/api/graph", async () => ({
+      graph: await graphConfiguration.getCatalog(),
+    }));
+
+    app.get("/api/agents/:id/graph", async (request) => {
+      const { id } = agentIdParams.parse(request.params);
+      service.getAgent(id);
+      return { graph: await graph.getAgentGraph(id) };
+    });
+
+    app.get("/api/agents/:id/blast-radius", async (request) => {
+      const { id } = agentIdParams.parse(request.params);
+      service.getAgent(id);
+      return { blastRadius: await graph.calculateBlastRadius(id) };
+    });
+
+    app.post("/api/graph/nodes", async (request, reply) => {
+      const body = graphNodeBody.parse(request.body);
+      return reply.code(201).send({ node: await graphConfiguration.createNode(body) });
+    });
+
+    app.post("/api/agents/:id/graph/relationships", async (request, reply) => {
+      const { id } = agentIdParams.parse(request.params);
+      service.getAgent(id);
+      const body = graphRelationshipBody.parse(request.body);
+      return reply.code(201).send({
+        edge: await graphConfiguration.createRelationship(id, body),
+      });
+    });
+  }
 
   app.patch("/api/agents/:id", async (request) => {
     const { id } = agentIdParams.parse(request.params);
@@ -149,14 +199,24 @@ export async function createApp(
       typeof (error as { statusCode?: unknown }).statusCode === "number"
         ? (error as { statusCode: number }).statusCode
         : null;
+    const middlewareStatus =
+      error instanceof MiddlewareStoreError
+        ? error.code === "VALIDATION"
+          ? 400
+          : error.code === "NOT_FOUND"
+            ? 404
+            : 409
+        : null;
     const statusCode =
       error instanceof HttpError
         ? error.statusCode
         : validationError
           ? 400
-          : frameworkStatus && frameworkStatus >= 400 && frameworkStatus <= 599
-            ? frameworkStatus
-            : 500;
+          : middlewareStatus
+            ? middlewareStatus
+            : frameworkStatus && frameworkStatus >= 400 && frameworkStatus <= 599
+              ? frameworkStatus
+              : 500;
     if (statusCode >= 500) {
       request.log.error(appError);
     }
