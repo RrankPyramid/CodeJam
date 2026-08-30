@@ -50,7 +50,8 @@ export type TraceSpanType =
   | "orchestration"
   | "model_call"
   | "command_execution"
-  | "file_change";
+  | "file_change"
+  | "runtime_notice";
 
 export interface TraceSpan {
   id: string;

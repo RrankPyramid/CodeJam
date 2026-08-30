@@ -543,13 +543,25 @@ export class AgentService {
         const startedAt = previousAt;
         previousAt = item.observedAt;
         const failed = item.exitCode !== null && item.exitCode !== 0;
+        // Codex reports non-fatal warnings as `error` items. They are notices,
+        // not commands, and the authoritative failure signal stays on the
+        // model_call span, so they must not masquerade as executed commands.
+        const notice = item.type === "error";
         pending.push(
           this.traces
             .recordSpan({
               ...context,
               parentSpanId,
-              type: item.type === "file_change" ? "file_change" : "command_execution",
-              name: item.title ? item.type + ": " + item.title : item.type,
+              type: notice
+                ? "runtime_notice"
+                : item.type === "file_change"
+                  ? "file_change"
+                  : "command_execution",
+              name: notice
+                ? "Runtime notice"
+                : item.title
+                  ? item.type + ": " + item.title
+                  : item.type,
               startedAt,
               completedAt: item.observedAt,
               status: failed ? "failed" : "completed",

@@ -99,6 +99,8 @@ export default function App() {
   const [trace, setTrace] = useState<RunTrace | null>(null);
   const [expandedSpanId, setExpandedSpanId] = useState<string | null>(null);
   const [failedOnly, setFailedOnly] = useState(false);
+  const [traceOpen, setTraceOpen] = useState(false);
+  const [snapshotsOpen, setSnapshotsOpen] = useState(false);
   const [system, setSystem] = useState<SystemInfo | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -698,21 +700,43 @@ export default function App() {
               {trace && trace.spans.length > 0 && (
                 <section className="trace-panel" aria-label="Run trace">
                   <div className="trace-heading">
-                    <div>
-                      <span className="eyebrow">Glass Box</span>
-                      <h3>Run trace</h3>
-                    </div>
-                    <div className="trace-heading-meta">
-                      <code>trace {trace.traceId.slice(0, 8)}</code>
-                      <button
-                        type="button"
-                        className={failedOnly ? "trace-filter active" : "trace-filter"}
-                        onClick={() => setFailedOnly((current) => !current)}
+                    <button
+                      type="button"
+                      className="panel-toggle"
+                      aria-expanded={traceOpen}
+                      onClick={() => setTraceOpen((current) => !current)}
+                    >
+                      <span
+                        className={traceOpen ? "panel-caret open" : "panel-caret"}
+                        aria-hidden="true"
                       >
-                        {failedOnly ? "Showing failures" : "Failures only"}
-                      </button>
-                    </div>
+                        ▸
+                      </span>
+                      <span className="eyebrow">Glass Box</span>
+                      <strong>Run trace</strong>
+                      <span className="panel-summary">
+                        {trace.spans.length} steps
+                        {trace.spans.some((span) => span.status === "failed") &&
+                          " · " +
+                            trace.spans.filter((span) => span.status === "failed")
+                              .length +
+                            " failed"}
+                      </span>
+                    </button>
+                    {traceOpen && (
+                      <div className="trace-heading-meta">
+                        <code>trace {trace.traceId.slice(0, 8)}</code>
+                        <button
+                          type="button"
+                          className={failedOnly ? "trace-filter active" : "trace-filter"}
+                          onClick={() => setFailedOnly((current) => !current)}
+                        >
+                          {failedOnly ? "Showing failures" : "Failures only"}
+                        </button>
+                      </div>
+                    )}
                   </div>
+                  {traceOpen && (
                   <div className="trace-list">
                     {orderSpans(trace.spans)
                       .filter(({ span }) => !failedOnly || span.status === "failed")
@@ -748,6 +772,10 @@ export default function App() {
                               </span>
                             </button>
                             {span.error && <p className="trace-error">{span.error}</p>}
+                            {span.type === "runtime_notice" &&
+                              typeof span.metadata.detail === "string" && (
+                                <p className="trace-notice">{span.metadata.detail}</p>
+                              )}
                             {expandedSpanId === span.id && hasMetadata && (
                               <dl className="trace-metadata">
                                 {Object.entries(span.metadata).map(([key, value]) => (
@@ -766,7 +794,9 @@ export default function App() {
                         );
                       })}
                   </div>
-                  {failedOnly &&
+                  )}
+                  {traceOpen &&
+                    failedOnly &&
                     !trace.spans.some((span) => span.status === "failed") && (
                       <p className="trace-empty">No failed steps in this run.</p>
                     )}
@@ -776,12 +806,26 @@ export default function App() {
               {snapshots.length > 0 && (
                 <section className="snapshot-panel" aria-label="Workspace snapshots">
                   <div className="snapshot-heading">
-                    <div>
+                    <button
+                      type="button"
+                      className="panel-toggle"
+                      aria-expanded={snapshotsOpen}
+                      onClick={() => setSnapshotsOpen((current) => !current)}
+                    >
+                      <span
+                        className={snapshotsOpen ? "panel-caret open" : "panel-caret"}
+                        aria-hidden="true"
+                      >
+                        ▸
+                      </span>
                       <span className="eyebrow">Middleware snapshots</span>
-                      <h3>Workspace timeline</h3>
-                    </div>
-                    <span>{snapshots.length} snapshots</span>
+                      <strong>Workspace timeline</strong>
+                      <span className="panel-summary">
+                        {snapshots.length} snapshots
+                      </span>
+                    </button>
                   </div>
+                  {snapshotsOpen && (
                   <div className="snapshot-list">
                     {snapshots.slice(-8).map((snapshot) => (
                       <article className="snapshot-item" key={snapshot.id}>
@@ -840,6 +884,7 @@ export default function App() {
                       </article>
                     ))}
                   </div>
+                  )}
                 </section>
               )}
 

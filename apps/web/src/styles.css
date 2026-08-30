@@ -593,7 +593,8 @@ textarea:focus {
   border-radius: 17px;
   overflow: hidden;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  /* topbar, messages, trace panel, snapshot panel, composer */
+  grid-template-rows: auto minmax(0, 1fr) auto auto auto;
 }
 
 .playground-topbar {
@@ -824,10 +825,45 @@ textarea:focus {
   font-size: 11px;
 }
 
+/* Collapsed panels keep the conversation readable; evidence is one click away. */
+.panel-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+  border: none;
+  background: none;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+}
+
+.panel-toggle strong {
+  font-size: 12px;
+}
+
+.panel-caret {
+  flex: 0 0 auto;
+  color: #8c8d85;
+  font-size: 10px;
+  transition: transform 0.15s ease;
+}
+
+.panel-caret.open {
+  transform: rotate(90deg);
+}
+
+.panel-summary {
+  color: #8c8d85;
+  font-size: 9px;
+}
+
 .trace-panel {
   border-top: 1px solid #e1dfd8;
   background: #fbfaf7;
-  padding: 12px max(22px, calc((100% - 880px) / 2));
+  padding: 9px max(22px, calc((100% - 880px) / 2));
 }
 
 .trace-heading {
@@ -835,12 +871,10 @@ textarea:focus {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  margin-bottom: 9px;
 }
 
-.trace-heading h3 {
-  margin: 2px 0 0;
-  font-size: 13px;
+.trace-list {
+  margin-top: 9px;
 }
 
 .trace-heading-meta {
@@ -964,6 +998,16 @@ textarea:focus {
   word-break: break-word;
 }
 
+.trace-notice {
+  margin: 6px 0 0;
+  border-left: 2px solid #d8a13f;
+  padding: 5px 9px;
+  background: #fdf8ec;
+  color: #8a6520;
+  font-size: 10px;
+  word-break: break-word;
+}
+
 .trace-metadata {
   display: grid;
   gap: 3px;
@@ -999,7 +1043,7 @@ textarea:focus {
 .snapshot-panel {
   border-top: 1px solid #e1dfd8;
   background: #fbfaf7;
-  padding: 12px max(22px, calc((100% - 880px) / 2));
+  padding: 9px max(22px, calc((100% - 880px) / 2));
 }
 
 .snapshot-heading {
@@ -1007,23 +1051,13 @@ textarea:focus {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  margin-bottom: 9px;
-}
-
-.snapshot-heading h3 {
-  margin: 2px 0 0;
-  font-size: 13px;
-}
-
-.snapshot-heading > span {
-  color: #8b8c84;
-  font-size: 9px;
 }
 
 .snapshot-list {
   display: grid;
   gap: 7px;
-  max-height: 170px;
+  margin-top: 9px;
+  max-height: 150px;
   overflow-y: auto;
 }
 

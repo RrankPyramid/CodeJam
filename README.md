@@ -37,6 +37,7 @@ What the middleware records:
 | `model_call` | The Codex turn, its thread, and token usage when reported. |
 | `command_execution` | Commands and tool calls streamed from the Codex event stream. |
 | `file_change` | Workspace snapshots and Agent checkpoint requests, with diff counts. |
+| `runtime_notice` | Non-fatal warnings the runtime reported during the turn. |
 
 Every span carries `agentId`, `runId`, `traceId`, `spanId`, a parent pointer,
 status, duration, and redacted error detail. Secrets are removed *before*
