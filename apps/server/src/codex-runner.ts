@@ -8,9 +8,12 @@ import type {
   RunUsage,
   RunnerRequest,
   RunnerResult,
+  RuntimeItem,
 } from "./types.js";
 
 const execFileAsync = promisify(execFile);
+
+const maxRuntimeDetailLength = 2_000;
 
 export interface ParsedEvents {
   messages: string[];
@@ -41,7 +44,62 @@ export function buildCodexArgs(
   return args;
 }
 
-export function parseCodexEventLine(line: string, parsed: ParsedEvents): void {
+function truncate(value: string): string {
+  return value.length > maxRuntimeDetailLength
+    ? value.slice(0, maxRuntimeDetailLength) + "… (truncated)"
+    : value;
+}
+
+/**
+ * Maps one completed Codex item to a trace-friendly step.
+ *
+ * Reasoning items are deliberately dropped: hidden model thinking is not
+ * evidence we are willing to persist or show. Field names are read
+ * defensively so an unfamiliar item type still produces a usable step.
+ */
+export function toRuntimeItem(item: Record<string, unknown>): RuntimeItem | null {
+  const type = typeof item.type === "string" ? item.type : null;
+  if (!type || type === "agent_message" || type === "reasoning") return null;
+
+  let title: string | null = null;
+  let detail: string | null = null;
+
+  if (typeof item.command === "string") {
+    title = item.command;
+  } else if (Array.isArray(item.changes)) {
+    const paths = item.changes
+      .map((change) =>
+        change && typeof change === "object" && typeof (change as Record<string, unknown>).path === "string"
+          ? ((change as Record<string, unknown>).path as string)
+          : null,
+      )
+      .filter((path): path is string => path !== null);
+    title = paths.length ? paths.length + " file(s): " + paths.join(", ") : null;
+  } else if (typeof item.server === "string" && typeof item.tool === "string") {
+    title = item.server + "." + item.tool;
+  }
+
+  if (typeof item.aggregated_output === "string") {
+    detail = truncate(item.aggregated_output);
+  } else if (typeof item.message === "string") {
+    detail = truncate(item.message);
+  }
+
+  return {
+    type,
+    status: typeof item.status === "string" ? item.status : null,
+    title: title ? truncate(title) : null,
+    detail,
+    exitCode: typeof item.exit_code === "number" ? item.exit_code : null,
+    observedAt: new Date().toISOString(),
+  };
+}
+
+export function parseCodexEventLine(
+  line: string,
+  parsed: ParsedEvents,
+  onRuntimeItem?: (item: RuntimeItem) => void,
+): void {
   let event: Record<string, unknown>;
   try {
     event = JSON.parse(line) as Record<string, unknown>;
@@ -57,6 +115,10 @@ export function parseCodexEventLine(line: string, parsed: ParsedEvents): void {
     const item = event.item as Record<string, unknown>;
     if (item.type === "agent_message" && typeof item.text === "string") {
       parsed.messages.push(item.text);
+    }
+    if (onRuntimeItem) {
+      const runtimeItem = toRuntimeItem(item);
+      if (runtimeItem) onRuntimeItem(runtimeItem);
     }
   }
 
@@ -171,7 +233,7 @@ export class CodexRunner implements AgentRunner {
         const lines = stdout.split(/\r?\n/);
         stdout = lines.pop() ?? "";
         for (const line of lines) {
-          parseCodexEventLine(line, parsed);
+          parseCodexEventLine(line, parsed, request.onRuntimeItem);
         }
       } else {
         stderr += chunk.toString("utf8");
@@ -196,7 +258,7 @@ export class CodexRunner implements AgentRunner {
         child.once("close", (code) => resolve(code ?? 1));
       });
       if (stdout.trim()) {
-        parseCodexEventLine(stdout.trim(), parsed);
+        parseCodexEventLine(stdout.trim(), parsed, request.onRuntimeItem);
       }
       if (active.cancelled) {
         throw new RunCancelledError();

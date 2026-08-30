@@ -4,6 +4,7 @@ import { isArkConfigured } from "./config.js";
 import { HttpError, RunCancelledError } from "./errors.js";
 import { SnapshotManager } from "./snapshot-manager.js";
 import { JsonStore } from "./store.js";
+import { TraceRecorder } from "./trace-recorder.js";
 import type {
   Agent,
   AgentRun,
@@ -11,12 +12,17 @@ import type {
   AgentSnapshot,
   CreateAgentInput,
   Message,
+  RunTrace,
+  RuntimeItem,
   SnapshotDiff,
   UpdateAgentInput,
 } from "./types.js";
 import { WorkspaceManager } from "./workspace.js";
 
 const now = () => new Date().toISOString();
+
+/** Bounds how many runtime steps one run may contribute to its trace. */
+const maxRuntimeSpansPerRun = 120;
 
 export class AgentService {
   private readonly activeExecutions = new Map<string, Promise<void>>();
@@ -28,6 +34,7 @@ export class AgentService {
     private readonly workspaces: WorkspaceManager,
     private readonly runner: AgentRunner,
     private readonly snapshots: SnapshotManager,
+    private readonly traces: TraceRecorder,
   ) {}
 
   async initialize(): Promise<void> {
@@ -155,6 +162,10 @@ export class AgentService {
       .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
   }
 
+  getRunTrace(runId: string): RunTrace {
+    return this.traces.getRunTrace(runId);
+  }
+
   getSnapshots(agentId: string): AgentSnapshot[] {
     this.getAgent(agentId);
     return this.snapshots.listAgentSnapshots(agentId).map(publicSnapshot);
@@ -215,6 +226,7 @@ export class AgentService {
     const run: AgentRun = {
       id: runId,
       agentId,
+      traceId: randomUUID(),
       status: "queued",
       prompt,
       output: null,
@@ -283,80 +295,166 @@ export class AgentService {
   }
 
   private async executeRun(agentAtStart: Agent, run: AgentRun): Promise<void> {
-    const checkpointFilePath = await this.snapshots.prepareCheckpointChannel(
-      agentAtStart.workspacePath,
-    );
-    await this.snapshots.beginRun({
-      agent: agentAtStart,
+    const context = {
+      traceId: run.traceId,
       runId: run.id,
-      prompt: run.prompt,
-    });
-    await this.store.mutate((database) => {
-      const storedRun = database.runs.find((item) => item.id === run.id);
-      if (storedRun) {
-        storedRun.status = "running";
-        storedRun.startedAt = now();
-      }
-    });
-    const checkpointWatcher = this.snapshots.watchCheckpointFile({
       agentId: agentAtStart.id,
-      runId: run.id,
-      workspacePath: agentAtStart.workspacePath,
-      checkpointFilePath,
-      codexThreadId: agentAtStart.codexThreadId,
-      prompt: run.prompt,
+    };
+    const rootSpan = await this.traces.startSpan({
+      ...context,
+      parentSpanId: null,
+      type: "orchestration",
+      name: "Agent run",
+      startedAt: run.createdAt,
+      metadata: { agentName: agentAtStart.name, prompt: run.prompt },
     });
+    await this.traces.recordSpan({
+      ...context,
+      parentSpanId: rootSpan.id,
+      type: "orchestration",
+      name: "Queue run",
+      startedAt: run.createdAt,
+      status: "completed",
+    });
+
+    let checkpointWatcher: { stop: () => Promise<void> } | null = null;
     try {
-      if (this.cancellationRequests.has(agentAtStart.id)) {
-        throw new RunCancelledError();
-      }
-      const result = await this.runner.run({
-        agentId: agentAtStart.id,
-        workspacePath: agentAtStart.workspacePath,
-        prompt: run.prompt,
-        threadId: agentAtStart.codexThreadId,
-        checkpointFilePath,
+      const startSpan = await this.traces.startSpan({
+        ...context,
+        parentSpanId: rootSpan.id,
+        type: "file_change",
+        name: "Pre-run snapshot",
       });
-      await checkpointWatcher.stop();
-      await this.snapshots.finalizeRun({
+      const checkpointFilePath = await this.snapshots.prepareCheckpointChannel(
+        agentAtStart.workspacePath,
+      );
+      const preRun = await this.snapshots.beginRun({
+        agent: agentAtStart,
+        runId: run.id,
+        prompt: run.prompt,
+        traceSpanId: startSpan.id,
+      });
+      await this.traces.endSpan(startSpan.id, {
+        status: "completed",
+        metadata: { snapshotId: preRun.id, ...preRun.diffSummary },
+      });
+
+      await this.store.mutate((database) => {
+        const storedRun = database.runs.find((item) => item.id === run.id);
+        if (storedRun) {
+          storedRun.status = "running";
+          storedRun.startedAt = now();
+        }
+      });
+      checkpointWatcher = this.snapshots.watchCheckpointFile({
         agentId: agentAtStart.id,
         runId: run.id,
         workspacePath: agentAtStart.workspacePath,
-        label: "Run completed",
-        reason: "Agent run completed successfully.",
-        codexThreadId: result.threadId,
+        checkpointFilePath,
+        codexThreadId: agentAtStart.codexThreadId,
         prompt: run.prompt,
-        modelVisibleSummary: result.output,
-        usage: result.usage,
+        trace: { ...context, parentSpanId: rootSpan.id },
       });
-      const completedAt = now();
-      await this.store.mutate((database) => {
-        const storedRun = database.runs.find((item) => item.id === run.id);
-        const agent = database.agents.find((item) => item.id === agentAtStart.id);
-        if (!storedRun || !agent) return;
-        storedRun.status = "completed";
-        storedRun.output = result.output;
-        storedRun.usage = result.usage;
-        storedRun.completedAt = completedAt;
-        database.messages.push({
-          id: randomUUID(),
-          agentId: agent.id,
-          runId: run.id,
-          role: "assistant",
-          content: result.output,
-          createdAt: completedAt,
+
+      if (this.cancellationRequests.has(agentAtStart.id)) {
+        throw new RunCancelledError();
+      }
+
+      const modelSpan = await this.traces.startSpan({
+        ...context,
+        parentSpanId: rootSpan.id,
+        type: "model_call",
+        name: "Codex turn",
+        metadata: {
+          model: this.config.arkModel,
+          resumedThread: Boolean(agentAtStart.codexThreadId),
+          runtime: this.config.runtimeProvider,
+        },
+      });
+      const runtimeSpans = this.runtimeSpanCollector(context, modelSpan.id);
+
+      try {
+        const result = await this.runner.run({
+          agentId: agentAtStart.id,
+          workspacePath: agentAtStart.workspacePath,
+          prompt: run.prompt,
+          threadId: agentAtStart.codexThreadId,
+          checkpointFilePath,
+          onRuntimeItem: runtimeSpans.record,
         });
-        agent.status = "ready";
-        agent.codexThreadId = result.threadId;
-        agent.lastError = null;
-        agent.updatedAt = completedAt;
-      });
+        await runtimeSpans.settled();
+        await this.traces.endSpan(modelSpan.id, {
+          status: "completed",
+          usage: result.usage,
+          metadata: { threadId: result.threadId },
+        });
+        await checkpointWatcher.stop();
+        checkpointWatcher = null;
+
+        await this.finalizeSnapshot(context, rootSpan.id, {
+          agentId: agentAtStart.id,
+          runId: run.id,
+          workspacePath: agentAtStart.workspacePath,
+          label: "Run completed",
+          reason: "Agent run completed successfully.",
+          codexThreadId: result.threadId,
+          prompt: run.prompt,
+          modelVisibleSummary: result.output,
+          usage: result.usage,
+        });
+
+        const persistSpan = await this.traces.startSpan({
+          ...context,
+          parentSpanId: rootSpan.id,
+          type: "orchestration",
+          name: "Persist result",
+        });
+        const completedAt = now();
+        // Close the trace before the run reaches a terminal status, so anyone
+        // who sees "completed" and fetches the trace never finds open spans.
+        await this.traces.endSpan(persistSpan.id, { status: "completed", completedAt });
+        await this.traces.endSpan(rootSpan.id, {
+          status: "completed",
+          usage: result.usage,
+          completedAt,
+        });
+        await this.store.mutate((database) => {
+          const storedRun = database.runs.find((item) => item.id === run.id);
+          const agent = database.agents.find((item) => item.id === agentAtStart.id);
+          if (!storedRun || !agent) return;
+          storedRun.status = "completed";
+          storedRun.output = result.output;
+          storedRun.usage = result.usage;
+          storedRun.completedAt = completedAt;
+          database.messages.push({
+            id: randomUUID(),
+            agentId: agent.id,
+            runId: run.id,
+            role: "assistant",
+            content: result.output,
+            createdAt: completedAt,
+          });
+          agent.status = "ready";
+          agent.codexThreadId = result.threadId;
+          agent.lastError = null;
+          agent.updatedAt = completedAt;
+        });
+      } catch (error) {
+        await runtimeSpans.settled();
+        const message = error instanceof Error ? error.message : String(error);
+        await this.traces.endSpan(modelSpan.id, {
+          status: error instanceof RunCancelledError ? "cancelled" : "failed",
+          error: message,
+        });
+        throw error;
+      }
     } catch (error) {
-      await checkpointWatcher.stop();
       const completedAt = now();
       const cancelled = error instanceof RunCancelledError;
       const message = error instanceof Error ? error.message : String(error);
-      await this.snapshots.finalizeRun({
+      await checkpointWatcher?.stop().catch(() => undefined);
+
+      await this.finalizeSnapshot(context, rootSpan.id, {
         agentId: agentAtStart.id,
         runId: run.id,
         workspacePath: agentAtStart.workspacePath,
@@ -366,6 +464,12 @@ export class AgentService {
         prompt: run.prompt,
         modelVisibleSummary: message,
         usage: null,
+      });
+
+      await this.traces.endSpan(rootSpan.id, {
+        status: cancelled ? "cancelled" : "failed",
+        error: message,
+        completedAt,
       });
       await this.store.mutate((database) => {
         const storedRun = database.runs.find((item) => item.id === run.id);
@@ -384,6 +488,88 @@ export class AgentService {
         }
       });
     }
+  }
+
+  /**
+   * Snapshots the finished workspace. A snapshot failure is recorded as a
+   * failed span rather than thrown, so a run always reaches a terminal state
+   * and the trace shows why the evidence is missing.
+   */
+  private async finalizeSnapshot(
+    context: { traceId: string; runId: string; agentId: string },
+    parentSpanId: string,
+    input: Parameters<SnapshotManager["finalizeRun"]>[0],
+  ): Promise<void> {
+    const span = await this.traces.startSpan({
+      ...context,
+      parentSpanId,
+      type: "file_change",
+      name: "Final snapshot",
+    });
+    try {
+      const snapshot = await this.snapshots.finalizeRun({
+        ...input,
+        traceSpanId: span.id,
+      });
+      await this.traces.endSpan(span.id, {
+        status: "completed",
+        metadata: { snapshotId: snapshot.id, ...snapshot.diffSummary },
+      });
+    } catch (error) {
+      await this.traces.endSpan(span.id, {
+        status: "failed",
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  /**
+   * Turns streamed Codex items into child spans. Durations are measured
+   * between observed events, which is the best resolution the CLI stream
+   * gives us.
+   */
+  private runtimeSpanCollector(
+    context: { traceId: string; runId: string; agentId: string },
+    parentSpanId: string,
+  ): { record: (item: RuntimeItem) => void; settled: () => Promise<void> } {
+    const pending: Promise<unknown>[] = [];
+    let previousAt = now();
+    let recorded = 0;
+
+    return {
+      record: (item: RuntimeItem) => {
+        if (recorded >= maxRuntimeSpansPerRun) return;
+        recorded += 1;
+        const startedAt = previousAt;
+        previousAt = item.observedAt;
+        const failed = item.exitCode !== null && item.exitCode !== 0;
+        pending.push(
+          this.traces
+            .recordSpan({
+              ...context,
+              parentSpanId,
+              type: item.type === "file_change" ? "file_change" : "command_execution",
+              name: item.title ? item.type + ": " + item.title : item.type,
+              startedAt,
+              completedAt: item.observedAt,
+              status: failed ? "failed" : "completed",
+              ...(failed
+                ? { error: "Command exited with code " + item.exitCode }
+                : {}),
+              metadata: {
+                itemType: item.type,
+                ...(item.status === null ? {} : { itemStatus: item.status }),
+                ...(item.exitCode === null ? {} : { exitCode: item.exitCode }),
+                ...(item.detail === null ? {} : { detail: item.detail }),
+              },
+            })
+            .catch(() => undefined),
+        );
+      },
+      settled: async () => {
+        await Promise.all(pending);
+      },
+    };
   }
 
   private async setStatus(id: string, status: Agent["status"]): Promise<Agent> {

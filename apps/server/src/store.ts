@@ -9,6 +9,7 @@ const emptyDatabase = (): Database => ({
   runs: [],
   snapshots: [],
   snapshotEvents: [],
+  traceSpans: [],
 });
 
 export class JsonStore {
@@ -31,6 +32,13 @@ export class JsonStore {
         snapshotEvents: Array.isArray(parsed.snapshotEvents)
           ? parsed.snapshotEvents
           : [],
+        traceSpans: Array.isArray(parsed.traceSpans) ? parsed.traceSpans : [],
+        // Runs recorded before tracing existed still need a stable trace ID so
+        // the trace endpoint can answer for them instead of failing.
+        runs: (Array.isArray(parsed.runs) ? parsed.runs : []).map((run) => ({
+          ...run,
+          traceId: run.traceId ?? run.id,
+        })),
       };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") {

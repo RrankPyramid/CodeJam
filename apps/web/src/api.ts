@@ -3,6 +3,7 @@ import type {
   AgentRun,
   AgentSnapshot,
   Message,
+  RunTrace,
   SnapshotDiff,
   SystemInfo,
 } from "./types";
@@ -87,6 +88,8 @@ export const api = {
       },
     ),
   run: (id: string) => request<{ run: AgentRun }>("/api/runs/" + id),
+  runTrace: (id: string) =>
+    request<{ trace: RunTrace }>("/api/runs/" + id + "/trace"),
   snapshotDiff: (id: string) =>
     request<{ diff: SnapshotDiff }>("/api/snapshots/" + id + "/diff"),
   rollbackSnapshot: (id: string) =>

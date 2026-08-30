@@ -11,7 +11,9 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 import { HttpError } from "./errors.js";
+import type { Redactor } from "./redact.js";
 import { JsonStore } from "./store.js";
+import type { SpanContext, TraceRecorder } from "./trace-recorder.js";
 import type {
   Agent,
   AgentSnapshot,
@@ -56,13 +58,15 @@ interface CheckpointWatcherInput {
   checkpointFilePath: string;
   codexThreadId: string | null;
   prompt: string;
+  trace?: SpanContext & { parentSpanId: string | null };
 }
 
 export class SnapshotManager {
   constructor(
     private readonly snapshotRoot: string,
     private readonly store: JsonStore,
-    private readonly secrets: string[] = [],
+    private readonly redactor: Redactor,
+    private readonly trace?: TraceRecorder,
   ) {}
 
   async initialize(): Promise<void> {
@@ -96,6 +100,7 @@ export class SnapshotManager {
     agent: Agent;
     runId: string;
     prompt: string;
+    traceSpanId?: string | null;
   }): Promise<AgentSnapshot> {
     return this.createSnapshot({
       agentId: input.agent.id,
@@ -106,6 +111,7 @@ export class SnapshotManager {
       reason: "Snapshot before the Agent run started.",
       codexThreadId: input.agent.codexThreadId,
       prompt: input.prompt,
+      traceSpanId: input.traceSpanId ?? null,
     });
   }
 
@@ -117,6 +123,7 @@ export class SnapshotManager {
     reason?: string | null;
     codexThreadId: string | null;
     prompt: string;
+    traceSpanId?: string | null;
   }): Promise<AgentSnapshot> {
     const validation = this.validateCheckpoint(input.label, input.reason ?? null);
     if (!validation.valid) {
@@ -174,6 +181,7 @@ export class SnapshotManager {
     prompt: string;
     modelVisibleSummary?: string | null;
     usage?: RunUsage | null;
+    traceSpanId?: string | null;
   }): Promise<AgentSnapshot> {
     return this.createSnapshot({
       ...input,
@@ -262,10 +270,10 @@ export class SnapshotManager {
     let offset = 0;
     let processing = Promise.resolve();
 
-    const tick = () => {
+    const tick = (final = false) => {
       processing = processing
         .then(async () => {
-          if (stopped) return;
+          if (stopped && !final) return;
           let raw = "";
           try {
             raw = await readFile(input.checkpointFilePath, "utf8");
@@ -291,7 +299,9 @@ export class SnapshotManager {
       stop: async () => {
         stopped = true;
         clearInterval(interval);
-        tick();
+        // Final drain: checkpoints written since the last poll would otherwise
+        // be lost, because the run ends well inside the polling interval.
+        tick(true);
         await processing;
       },
     };
@@ -305,28 +315,23 @@ export class SnapshotManager {
     try {
       parsed = JSON.parse(line);
     } catch {
-      await this.recordEvent({
-        agentId: input.agentId,
-        runId: input.runId,
-        snapshotId: null,
-        type: "checkpoint_rejected",
-        message: "Checkpoint request was not valid JSON",
-      });
+      await this.rejectCheckpoint(input, "Checkpoint request was not valid JSON");
       return;
     }
     if (!parsed || typeof parsed !== "object") {
-      await this.recordEvent({
-        agentId: input.agentId,
-        runId: input.runId,
-        snapshotId: null,
-        type: "checkpoint_rejected",
-        message: "Checkpoint request must be an object",
-      });
+      await this.rejectCheckpoint(input, "Checkpoint request must be an object");
       return;
     }
     const request = parsed as Record<string, unknown>;
+    const span = input.trace
+      ? await this.trace?.startSpan({
+          ...input.trace,
+          type: "file_change",
+          name: "Agent checkpoint",
+        })
+      : undefined;
     try {
-      await this.createCheckpoint({
+      const snapshot = await this.createCheckpoint({
         agentId: input.agentId,
         runId: input.runId,
         workspacePath: input.workspacePath,
@@ -334,10 +339,49 @@ export class SnapshotManager {
         reason: typeof request.reason === "string" ? request.reason : null,
         codexThreadId: input.codexThreadId,
         prompt: input.prompt,
+        traceSpanId: span?.id ?? null,
       });
-    } catch {
-      return;
+      if (span) {
+        await this.trace?.endSpan(span.id, {
+          status: "completed",
+          metadata: {
+            checkpointLabel: snapshot.label,
+            snapshotId: snapshot.id,
+            ...snapshot.diffSummary,
+          },
+        });
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (span) {
+        await this.trace?.endSpan(span.id, { status: "failed", error: message });
+      }
     }
+  }
+
+  /**
+   * Records a malformed checkpoint request as both audit evidence and a failed
+   * span, so the trace UI can show the rejection without a separate log page.
+   */
+  private async rejectCheckpoint(
+    input: CheckpointWatcherInput,
+    message: string,
+  ): Promise<void> {
+    await this.recordEvent({
+      agentId: input.agentId,
+      runId: input.runId,
+      snapshotId: null,
+      type: "checkpoint_rejected",
+      message,
+    });
+    if (!input.trace) return;
+    await this.trace?.recordSpan({
+      ...input.trace,
+      type: "file_change",
+      name: "Checkpoint rejected",
+      status: "failed",
+      error: message,
+    });
   }
 
   private async createSnapshot(input: SnapshotInput): Promise<AgentSnapshot> {
@@ -445,16 +489,7 @@ export class SnapshotManager {
   }
 
   private redact(value: string): string {
-    let redacted = value;
-    for (const secret of this.secrets.filter((item) => item.length > 0)) {
-      redacted = redacted.split(secret).join("[REDACTED]");
-    }
-    return redacted
-      .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/g, "Bearer [REDACTED]")
-      .replace(
-        /\b(ARK_API_KEY|OPENAI_API_KEY|AK|SK|password|token)=([^\s"'`]+)/gi,
-        "$1=[REDACTED]",
-      );
+    return this.redactor.text(value);
   }
 
   private async recordEvent(

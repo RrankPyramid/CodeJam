@@ -8,9 +8,9 @@ Run it locally with Docker, Colima, or rootless Podman, or deploy it to
 Volcengine ECS.
 
 > [!WARNING]
-> This is a single-user proof of concept. It intentionally has no identity,
-> tracing, audit, or hardened sandbox middleware. Do not use production data or
-> credentials. See [SECURITY.md](SECURITY.md).
+> This is a single-user proof of concept. It has no identity, authorization, or
+> hardened sandbox middleware. Do not use production data or credentials. See
+> [SECURITY.md](SECURITY.md).
 
 ## Screenshots
 
@@ -22,29 +22,51 @@ Volcengine ECS.
 
 ![Create Agent form with name, description, and workspace instructions](docs/assets/create-agent.jpg)
 
+## Selected hackathon track: Track A — The Glass Box (Trace and Audit)
+
+This repository extends the Starter Kit with **correlated trace and audit
+middleware**. Every Agent run gets a stable `traceId`, and the control plane
+records structured spans for the work underneath it, so a reviewer can answer
+"why did this Agent fail?" from the browser instead of the server logs.
+
+What the middleware records:
+
+| Step type | What it captures |
+| --- | --- |
+| `orchestration` | Run queueing, result persistence, and the root run span. |
+| `model_call` | The Codex turn, its thread, and token usage when reported. |
+| `command_execution` | Commands and tool calls streamed from the Codex event stream. |
+| `file_change` | Workspace snapshots and Agent checkpoint requests, with diff counts. |
+
+Every span carries `agentId`, `runId`, `traceId`, `spanId`, a parent pointer,
+status, duration, and redacted error detail. Secrets are removed *before*
+persistence, not on the way out.
+
+The trace is anchored to the workspace-snapshot layer this platform already
+owns: the harness takes pre-run, mid-run, and final snapshots, so a `file_change`
+step reports exactly which files a step touched, and a failed step can be
+rolled back rather than only diagnosed.
+
+### Demo evidence
+
+- **Positive case:** run a normal coding task and open the trace. Orchestration,
+  model call, command, and snapshot steps appear with durations and token usage.
+- **Negative case:** run a task that fails, or let the Agent write a malformed
+  checkpoint request. The failing step is highlighted with its diagnostic
+  context, and **Failures only** filters the timeline to it.
+- **Redaction case:** an error containing `ARK_API_KEY=...` or a bearer token is
+  stored as `[REDACTED]`, covered by an automated test.
+
 ## Features
 
 - React and TypeScript Web UI
 - Agent create, edit, start, stop, delete, and multi-turn chat
 - Fastify control plane with asynchronous Run state
+- Correlated run traces with step timing, token usage, and secret redaction
 - Middleware-native workspace snapshots with rollback, fork, and task checkpoints
 - Persistent Agent workspaces and Codex sessions
 - Disposable Docker, Colima, or Podman container for each local turn
 - Docker and Terraform deployment paths for Volcengine ECS
-
-## Selected hackathon track
-
-This repository is extending the Starter Kit with middleware-native workspace
-version control. Instead of asking Agents to call `git` as an external tool, the
-harness creates pre-run, mid-run, and final snapshots for Agent workspaces.
-Agents can request named task checkpoints through the harness channel, while the
-middleware owns storage, diffing, rollback, fork, and resume context.
-
-The lightweight design borrows LangGraph's checkpoint, thread, time-travel, and
-fork concepts without adding LangGraph as a runtime dependency. The value is
-deterministic recovery: users can give Agents more autonomy on long tasks
-because the platform can inspect, revert, fork, and continue from known
-workspace checkpoints.
 
 ## Requirements
 
@@ -241,6 +263,16 @@ flowchart LR
 The first turn uses `codex exec`; later turns resume the stored Codex thread.
 Deleting an Agent archives its workspace under `workspaces/.deleted/`.
 
+The trace middleware wraps that path. `AgentService` opens a root span per run,
+the runner streams Codex items back as child spans while the turn is still
+executing, and the snapshot layer contributes `file_change` steps. Read one
+run's evidence with:
+
+```http
+GET /api/runs/:id/trace
+GET /api/runs/:id/trace?status=failed
+```
+
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for component and extension
 boundaries.
 
@@ -251,6 +283,25 @@ npm run check
 terraform fmt -check -recursive deploy/volcengine
 docker compose config
 ```
+
+## Known limitations
+
+- **Step durations are event-to-event.** Codex reports a completed item, not a
+  start and end time, so a `command_execution` span measures the gap between
+  observed events rather than true process time.
+- **Model reasoning is never stored.** Reasoning items are dropped from the
+  trace on purpose. The trace explains what the Agent *did*, not what it thought.
+- **Token usage arrives once per turn.** A run that fails before Codex reports
+  usage shows no usage rather than an estimate.
+- **Runtime steps are capped** at 120 spans per run, and the trace stops
+  recording beyond that to keep the single-file JSON store responsive.
+- **The trace is best-effort evidence.** Recording failures are swallowed so
+  they can never fail the run they observe; a lost span is possible under disk
+  pressure.
+- **Single-user, single-process.** The JSON store serialises writes for one
+  process and there is no identity or authorization middleware.
+- **Deleting an Agent does not delete its snapshots or trace spans.** Their rows
+  and copied workspace trees stay in the data directory.
 
 ## Documentation
 

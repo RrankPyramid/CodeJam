@@ -4,8 +4,10 @@ import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it } from "vitest";
 import { AgentService } from "./agent-service.js";
 import { loadConfig } from "./config.js";
+import { Redactor } from "./redact.js";
 import { SnapshotManager } from "./snapshot-manager.js";
 import { JsonStore } from "./store.js";
+import { TraceRecorder } from "./trace-recorder.js";
 import type { AgentRunner, RunnerRequest, RunnerResult } from "./types.js";
 import { WorkspaceManager } from "./workspace.js";
 
@@ -48,6 +50,8 @@ async function makeService(runner: AgentRunner = new FakeRunner()): Promise<Agen
     ARK_MODEL: "ep-test",
   });
   const store = new JsonStore(path.join(root, "data", "db.json"));
+  const redactor = new Redactor([config.arkApiKey, config.authToken]);
+  const traces = new TraceRecorder(store, redactor);
   const service = new AgentService(
     config,
     store,
@@ -56,8 +60,10 @@ async function makeService(runner: AgentRunner = new FakeRunner()): Promise<Agen
     new SnapshotManager(
       path.join(root, "data", "snapshots"),
       store,
-      [config.arkApiKey, config.authToken],
+      redactor,
+      traces,
     ),
+    traces,
   );
   await service.initialize();
   return service;
@@ -257,5 +263,173 @@ describe("Agent lifecycle", () => {
       .find((snapshot) => snapshot.kind === "checkpoint");
     expect(checkpoint?.label).toBe("ARK_API_KEY=[REDACTED]");
     expect(checkpoint?.reason).toBe("Bearer [REDACTED]");
+  });
+});
+
+describe("Glass Box trace", () => {
+  it("correlates a successful run into orchestration, model and file steps", async () => {
+    const service = await makeService({
+      run: async (request) => {
+        await writeFile(path.join(request.workspacePath, "sum.ts"), "export const x = 1;\n");
+        return {
+          output: "added sum.ts",
+          threadId: "thread-trace",
+          usage: { inputTokens: 40, outputTokens: 12 },
+        };
+      },
+      cancel: async () => false,
+      isAvailable: async () => true,
+    });
+    const agent = await service.createAgent({ name: "Traced" });
+    const { run } = await service.sendMessage(agent.id, "add a sum helper");
+    await expect.poll(() => service.getRun(run.id).status).toBe("completed");
+
+    const trace = service.getRunTrace(run.id);
+    expect(trace.traceId).toBe(service.getRun(run.id).traceId);
+    expect(trace.spans.every((span) => span.runId === run.id)).toBe(true);
+    expect(trace.spans.every((span) => span.agentId === agent.id)).toBe(true);
+    expect(trace.spans.every((span) => span.traceId === trace.traceId)).toBe(true);
+
+    const types = new Set(trace.spans.map((span) => span.type));
+    expect(types).toContain("orchestration");
+    expect(types).toContain("model_call");
+    expect(types).toContain("file_change");
+
+    const root = trace.spans.find((span) => span.parentSpanId === null);
+    expect(root?.name).toBe("Agent run");
+    expect(root?.status).toBe("completed");
+    expect(root?.durationMs).toBeGreaterThanOrEqual(0);
+
+    const modelCall = trace.spans.find((span) => span.type === "model_call");
+    expect(modelCall?.status).toBe("completed");
+    expect(modelCall?.usage).toEqual({ inputTokens: 40, outputTokens: 12 });
+    expect(modelCall?.parentSpanId).toBe(root?.id);
+
+    const finalSnapshot = trace.spans.find((span) => span.name === "Final snapshot");
+    expect(finalSnapshot?.metadata.changedFiles).toBeGreaterThan(0);
+  });
+
+  it("identifies the failing step of a failed run", async () => {
+    const service = await makeService({
+      run: async () => {
+        throw new Error("Codex exited with code 1: command not found");
+      },
+      cancel: async () => false,
+      isAvailable: async () => true,
+    });
+    const agent = await service.createAgent({ name: "Failing" });
+    const { run } = await service.sendMessage(agent.id, "run a missing command");
+    await expect.poll(() => service.getRun(run.id).status).toBe("failed");
+
+    const trace = service.getRunTrace(run.id);
+    const failed = trace.spans.filter((span) => span.status === "failed");
+    expect(failed.map((span) => span.type)).toContain("model_call");
+    expect(failed.find((span) => span.type === "model_call")?.error).toContain(
+      "command not found",
+    );
+    const root = trace.spans.find((span) => span.parentSpanId === null);
+    expect(root?.status).toBe("failed");
+    expect(trace.spans.every((span) => span.status !== "running")).toBe(true);
+  });
+
+  it("records runtime steps streamed by the runner", async () => {
+    const service = await makeService({
+      run: async (request) => {
+        request.onRuntimeItem?.({
+          type: "command_execution",
+          status: "completed",
+          title: "npm test",
+          detail: "2 passing",
+          exitCode: 0,
+          observedAt: new Date().toISOString(),
+        });
+        request.onRuntimeItem?.({
+          type: "command_execution",
+          status: "failed",
+          title: "npm run build",
+          detail: "tsc error",
+          exitCode: 2,
+          observedAt: new Date().toISOString(),
+        });
+        return { output: "ran commands", threadId: "thread-cmd", usage: null };
+      },
+      cancel: async () => false,
+      isAvailable: async () => true,
+    });
+    const agent = await service.createAgent({ name: "Commands" });
+    const { run } = await service.sendMessage(agent.id, "run the test suite");
+    await expect.poll(() => service.getRun(run.id).status).toBe("completed");
+
+    const trace = service.getRunTrace(run.id);
+    const commands = trace.spans.filter((span) => span.type === "command_execution");
+    expect(commands).toHaveLength(2);
+    expect(commands[0]?.name).toContain("npm test");
+    expect(commands[1]?.status).toBe("failed");
+    expect(commands[1]?.error).toContain("code 2");
+    const modelCall = trace.spans.find((span) => span.type === "model_call");
+    expect(commands.every((span) => span.parentSpanId === modelCall?.id)).toBe(true);
+  });
+
+  it("redacts secrets before trace evidence is persisted", async () => {
+    const service = await makeService({
+      run: async () => {
+        throw new Error("request failed with ARK_API_KEY=test-key and Bearer abc123");
+      },
+      cancel: async () => false,
+      isAvailable: async () => true,
+    });
+    const agent = await service.createAgent({ name: "Secrets" });
+    const { run } = await service.sendMessage(agent.id, "leak a secret");
+    await expect.poll(() => service.getRun(run.id).status).toBe("failed");
+
+    const serialized = JSON.stringify(service.getRunTrace(run.id));
+    expect(serialized).not.toContain("test-key");
+    expect(serialized).not.toContain("abc123");
+    expect(serialized).toContain("ARK_API_KEY=[REDACTED]");
+    expect(serialized).toContain("Bearer [REDACTED]");
+  });
+
+  it("shows a rejected checkpoint request as a failed step", async () => {
+    const service = await makeService({
+      run: async (request) => {
+        await appendFile(request.checkpointFilePath ?? "", "not-json\n");
+        await new Promise((resolve) => setTimeout(resolve, 700));
+        return { output: "done", threadId: "thread", usage: null };
+      },
+      cancel: async () => false,
+      isAvailable: async () => true,
+    });
+    const agent = await service.createAgent({ name: "Rejected" });
+    const { run } = await service.sendMessage(agent.id, "send a bad checkpoint");
+    await expect.poll(() => service.getRun(run.id).status).toBe("completed");
+
+    const rejected = service
+      .getRunTrace(run.id)
+      .spans.find((span) => span.name === "Checkpoint rejected");
+    expect(rejected?.status).toBe("failed");
+    expect(rejected?.error).toBe("Checkpoint request was not valid JSON");
+  });
+
+  it("captures checkpoints written just before the run ends", async () => {
+    const service = await makeService({
+      run: async (request) => {
+        await writeFile(path.join(request.workspacePath, "late.ts"), "export const late = 1;\n");
+        await appendFile(
+          request.checkpointFilePath ?? "",
+          JSON.stringify({ label: "late checkpoint" }) + "\n",
+        );
+        return { output: "done", threadId: "thread", usage: null };
+      },
+      cancel: async () => false,
+      isAvailable: async () => true,
+    });
+    const agent = await service.createAgent({ name: "Late" });
+    const { run } = await service.sendMessage(agent.id, "checkpoint at the end");
+    await expect.poll(() => service.getRun(run.id).status).toBe("completed");
+
+    expect(
+      service.getSnapshots(agent.id).find((snapshot) => snapshot.kind === "checkpoint")
+        ?.label,
+    ).toBe("late checkpoint");
   });
 });

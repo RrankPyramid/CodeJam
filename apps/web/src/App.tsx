@@ -5,8 +5,10 @@ import type {
   AgentRun,
   AgentSnapshot,
   Message,
+  RunTrace,
   SnapshotDiff,
   SystemInfo,
+  TraceSpan,
 } from "./types";
 
 const starterPrompts = [
@@ -42,6 +44,47 @@ function formatSnapshotKind(kind: AgentSnapshot["kind"]): string {
   return kind.replace("_", " ");
 }
 
+function formatDuration(durationMs: number | null): string {
+  if (durationMs === null) return "—";
+  if (durationMs < 1000) return durationMs + " ms";
+  return (durationMs / 1000).toFixed(durationMs < 10_000 ? 2 : 1) + " s";
+}
+
+function formatSpanType(type: TraceSpan["type"]): string {
+  return type.replace("_", " ");
+}
+
+function formatUsage(usage: TraceSpan["usage"]): string | null {
+  if (!usage) return null;
+  const parts: string[] = [];
+  if (usage.inputTokens !== undefined) parts.push(usage.inputTokens + " in");
+  if (usage.cachedInputTokens !== undefined) {
+    parts.push(usage.cachedInputTokens + " cached");
+  }
+  if (usage.outputTokens !== undefined) parts.push(usage.outputTokens + " out");
+  return parts.length ? parts.join(" · ") + " tokens" : null;
+}
+
+/** Orders spans as a depth-first tree so children sit under their parent. */
+function orderSpans(spans: TraceSpan[]): { span: TraceSpan; depth: number }[] {
+  const byParent = new Map<string | null, TraceSpan[]>();
+  const known = new Set(spans.map((span) => span.id));
+  for (const span of spans) {
+    const key =
+      span.parentSpanId && known.has(span.parentSpanId) ? span.parentSpanId : null;
+    byParent.set(key, [...(byParent.get(key) ?? []), span]);
+  }
+  const ordered: { span: TraceSpan; depth: number }[] = [];
+  const walk = (parentId: string | null, depth: number) => {
+    for (const span of byParent.get(parentId) ?? []) {
+      ordered.push({ span, depth });
+      walk(span.id, depth + 1);
+    }
+  };
+  walk(null, 0);
+  return ordered;
+}
+
 function Spinner() {
   return <span className="spinner" aria-label="Loading" />;
 }
@@ -53,6 +96,9 @@ export default function App() {
   const [snapshots, setSnapshots] = useState<AgentSnapshot[]>([]);
   const [snapshotDiff, setSnapshotDiff] = useState<SnapshotDiff | null>(null);
   const [expandedSnapshotId, setExpandedSnapshotId] = useState<string | null>(null);
+  const [trace, setTrace] = useState<RunTrace | null>(null);
+  const [expandedSpanId, setExpandedSpanId] = useState<string | null>(null);
+  const [failedOnly, setFailedOnly] = useState(false);
   const [system, setSystem] = useState<SystemInfo | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -98,6 +144,15 @@ export default function App() {
     }
   }, []);
 
+  const refreshTrace = useCallback(async (runId: string) => {
+    try {
+      const result = await api.runTrace(runId);
+      if (mountedRef.current) setTrace(result.trace);
+    } catch {
+      // Missing trace evidence should not interrupt the Playground.
+    }
+  }, []);
+
   const bootstrap = useCallback(async () => {
     await Promise.all([refreshAgents(), api.system().then(setSystem)]);
   }, [refreshAgents]);
@@ -122,6 +177,8 @@ export default function App() {
     setShowSettings(false);
     setSnapshotDiff(null);
     setExpandedSnapshotId(null);
+    setTrace(null);
+    setExpandedSpanId(null);
     if (!selectedId) {
       setMessages([]);
       setSnapshots([]);
@@ -136,6 +193,7 @@ export default function App() {
         if (selectedIdRef.current !== selectedId) return;
         const latest = result.runs[0] ?? null;
         setActiveRun(latest);
+        if (latest) void refreshTrace(latest.id);
         if (latest && ["queued", "running"].includes(latest.status)) {
           void pollRun(latest.id, selectedId).catch((reason) =>
             setError(reason instanceof Error ? reason.message : String(reason)),
@@ -145,7 +203,7 @@ export default function App() {
       .catch((reason) =>
         setError(reason instanceof Error ? reason.message : String(reason)),
       );
-  }, [refreshMessages, refreshSnapshots, selectedId]);
+  }, [refreshMessages, refreshSnapshots, refreshTrace, selectedId]);
 
   useEffect(() => {
     if (selected) {
@@ -238,11 +296,14 @@ export default function App() {
         if (!mountedRef.current) return;
         const result = await api.run(runId);
         if (selectedIdRef.current === agentId) setActiveRun(result.run);
+        // Refresh while running so the trace builds up live during the demo.
+        void refreshTrace(runId);
         if (!["queued", "running"].includes(result.run.status)) {
           await Promise.all([
             refreshMessages(agentId),
             refreshSnapshots(agentId),
             refreshAgents(),
+            refreshTrace(runId),
           ]);
           return;
         }
@@ -322,6 +383,8 @@ export default function App() {
       if (selectedIdRef.current === selected.id) {
         setMessages((current) => [...current, result.message]);
         setActiveRun(result.run);
+        setTrace(null);
+        setExpandedSpanId(null);
       }
       setAgents((current) =>
         current.map((agent) =>
@@ -631,6 +694,84 @@ export default function App() {
                 )}
                 <div ref={messageEnd} />
               </div>
+
+              {trace && trace.spans.length > 0 && (
+                <section className="trace-panel" aria-label="Run trace">
+                  <div className="trace-heading">
+                    <div>
+                      <span className="eyebrow">Glass Box</span>
+                      <h3>Run trace</h3>
+                    </div>
+                    <div className="trace-heading-meta">
+                      <code>trace {trace.traceId.slice(0, 8)}</code>
+                      <button
+                        type="button"
+                        className={failedOnly ? "trace-filter active" : "trace-filter"}
+                        onClick={() => setFailedOnly((current) => !current)}
+                      >
+                        {failedOnly ? "Showing failures" : "Failures only"}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="trace-list">
+                    {orderSpans(trace.spans)
+                      .filter(({ span }) => !failedOnly || span.status === "failed")
+                      .map(({ span, depth }) => {
+                        const usage = formatUsage(span.usage);
+                        const hasMetadata = Object.keys(span.metadata).length > 0;
+                        return (
+                          <article
+                            key={span.id}
+                            className={"trace-span trace-" + span.status}
+                            style={{
+                              marginInlineStart: (failedOnly ? 0 : depth * 18) + "px",
+                            }}
+                          >
+                            <button
+                              type="button"
+                              className="trace-row"
+                              disabled={!hasMetadata}
+                              onClick={() =>
+                                setExpandedSpanId(
+                                  expandedSpanId === span.id ? null : span.id,
+                                )
+                              }
+                            >
+                              <span className={"trace-dot trace-dot-" + span.status} />
+                              <span className="trace-type">
+                                {formatSpanType(span.type)}
+                              </span>
+                              <strong className="trace-name">{span.name}</strong>
+                              {usage && <span className="trace-usage">{usage}</span>}
+                              <span className="trace-duration">
+                                {formatDuration(span.durationMs)}
+                              </span>
+                            </button>
+                            {span.error && <p className="trace-error">{span.error}</p>}
+                            {expandedSpanId === span.id && hasMetadata && (
+                              <dl className="trace-metadata">
+                                {Object.entries(span.metadata).map(([key, value]) => (
+                                  <div key={key}>
+                                    <dt>{key}</dt>
+                                    <dd>
+                                      {typeof value === "string"
+                                        ? value
+                                        : JSON.stringify(value)}
+                                    </dd>
+                                  </div>
+                                ))}
+                              </dl>
+                            )}
+                          </article>
+                        );
+                      })}
+                  </div>
+                  {failedOnly &&
+                    !trace.spans.some((span) => span.status === "failed") && (
+                      <p className="trace-empty">No failed steps in this run.</p>
+                    )}
+                </section>
+              )}
 
               {snapshots.length > 0 && (
                 <section className="snapshot-panel" aria-label="Workspace snapshots">

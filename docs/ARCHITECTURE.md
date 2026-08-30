@@ -1,6 +1,7 @@
 # Architecture
 
 Volc Agent Launchpad is a single-node control plane for hackathon use.
+The selected middleware track is **Track A — The Glass Box (trace and audit)**.
 
 ```mermaid
 flowchart LR
@@ -13,7 +14,49 @@ flowchart LR
     Runner -->|ECS| Process["Codex child process"]
     Container --> Ark["Volcengine Ark"]
     Process --> Ark
+
+    Service -.spans.-> Trace["TraceRecorder"]
+    Runner -.runtime items.-> Trace
+    Snapshots["SnapshotManager"] -.file_change spans.-> Trace
+    Service --> Snapshots
+    Trace --> Redactor["Redactor"]
+    Redactor --> Store
+    UI -->|GET /api/runs/:id/trace| API
 ```
+
+Dotted edges are the middleware boundary added by this track. Everything that
+reaches `TraceRecorder` passes through `Redactor` before it is persisted, so the
+JSON store never holds an unredacted secret.
+
+## Trace middleware
+
+`TraceRecorder` ([apps/server/src/trace-recorder.ts](../apps/server/src/trace-recorder.ts))
+writes one `TraceSpan` per meaningful step. A run's spans form a tree:
+
+```text
+Agent run                 orchestration   root span, carries final status + usage
+├─ Queue run              orchestration   accepted → started
+├─ Pre-run snapshot       file_change     workspace state before the turn
+├─ Codex turn             model_call      thread, model, token usage
+│  ├─ command_execution   command_execution  streamed from the Codex event stream
+│  └─ file_change         file_change     streamed from the Codex event stream
+├─ Agent checkpoint       file_change     harness checkpoint request (or rejection)
+├─ Final snapshot         file_change     workspace state after the turn
+└─ Persist result         orchestration   messages, run row, Agent status
+```
+
+Design rules:
+
+- **Evidence must never break the run it observes.** Every recorder method
+  swallows persistence errors, and snapshot failures are recorded as failed
+  spans instead of thrown.
+- **The trace closes before the run does.** Terminal spans are written before
+  the run row flips to a terminal status, so a client that sees `completed`
+  never fetches a trace with open spans.
+- **Reasoning is not evidence.** Codex reasoning items are dropped rather than
+  persisted.
+- **Bounded volume.** A run contributes at most 120 runtime spans and 200 spans
+  in total.
 
 ## Components
 
@@ -44,7 +87,8 @@ Interrupted Runs become `cancelled` after a restart.
 ### Storage
 
 ```text
-data/launchpad.json       Agent, message, and Run metadata
+data/launchpad.json       Agent, message, Run, snapshot, and trace metadata
+data/snapshots/           Workspace trees captured per snapshot
 workspaces/AgentID/       Agent-created files
 workspaces/.deleted/      Archived deleted workspaces
 codex-home/               Codex configuration and sessions
@@ -72,11 +116,11 @@ the stored Codex thread, and escalate termination after a grace period.
 
 ## Extension seams
 
-| Track | Primary seam | Expected change |
+| Track | Primary seam | Status |
 | --- | --- | --- |
-| Glass Box | `AgentRunner`, `AgentRun` | Emit and display correlated execution events. |
-| Bouncer | API routes, Agent ownership | Add identity and server-side authorization. |
-| Kill Switch | `AgentRunner` | Add threat-specific policy or a stronger sandbox. |
+| Glass Box | `AgentService`, `AgentRunner`, `SnapshotManager` | **Selected and implemented.** |
+| Bouncer | API routes, Agent ownership | Not implemented; the shared token is not identity. |
+| Kill Switch | `AgentRunner` | Not implemented; only Starter Kit defaults apply. |
 
 The current container or ECS instance is the POC trust boundary. Ordinary
 containers are not hardened multi-tenant isolation.

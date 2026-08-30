@@ -33,6 +33,7 @@ export interface RunUsage {
 export interface AgentRun {
   id: string;
   agentId: string;
+  traceId: string;
   status: RunStatus;
   prompt: string;
   output: string | null;
@@ -41,6 +42,51 @@ export interface AgentRun {
   startedAt: string | null;
   completedAt: string | null;
   createdAt: string;
+}
+
+export type TraceSpanStatus = "running" | "completed" | "failed" | "cancelled";
+
+export type TraceSpanType =
+  | "orchestration"
+  | "model_call"
+  | "command_execution"
+  | "file_change";
+
+export interface TraceSpan {
+  id: string;
+  traceId: string;
+  runId: string;
+  agentId: string;
+  parentSpanId: string | null;
+  type: TraceSpanType;
+  name: string;
+  status: TraceSpanStatus;
+  startedAt: string;
+  completedAt: string | null;
+  durationMs: number | null;
+  error: string | null;
+  usage: RunUsage | null;
+  metadata: Record<string, unknown>;
+}
+
+export interface RunTrace {
+  traceId: string;
+  runId: string;
+  agentId: string;
+  spans: TraceSpan[];
+}
+
+/**
+ * One structured step observed in the Codex event stream. The runner reports
+ * these as they arrive so the trace can show runtime work for failed runs too.
+ */
+export interface RuntimeItem {
+  type: string;
+  status: string | null;
+  title: string | null;
+  detail: string | null;
+  exitCode: number | null;
+  observedAt: string;
 }
 
 export type SnapshotKind = "pre_run" | "checkpoint" | "final" | "rollback" | "fork";
@@ -101,6 +147,7 @@ export interface Database {
   runs: AgentRun[];
   snapshots: AgentSnapshot[];
   snapshotEvents: SnapshotEvent[];
+  traceSpans: TraceSpan[];
 }
 
 export interface CreateAgentInput {
@@ -127,6 +174,7 @@ export interface RunnerRequest {
   prompt: string;
   threadId: string | null;
   checkpointFilePath?: string | undefined;
+  onRuntimeItem?: ((item: RuntimeItem) => void) | undefined;
 }
 
 export interface AgentRunner {

@@ -2,7 +2,7 @@
   "name": "volc-agent-launchpad",
   "version": "1.0.0",
   "private": true,
-  "description": "A middleware-free Agent platform starter kit running Codex CLI locally or on Volcengine ECS.",
+  "description": "An Agent platform with trace and audit middleware, running Codex CLI locally or on Volcengine ECS.",
   "type": "module",
   "workspaces": [
     "apps/*"

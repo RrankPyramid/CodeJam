@@ -24,9 +24,46 @@ export interface Message {
   createdAt: string;
 }
 
+export type TraceSpanStatus = "running" | "completed" | "failed" | "cancelled";
+
+export type TraceSpanType =
+  | "orchestration"
+  | "model_call"
+  | "command_execution"
+  | "file_change";
+
+export interface TraceSpan {
+  id: string;
+  traceId: string;
+  runId: string;
+  agentId: string;
+  parentSpanId: string | null;
+  type: TraceSpanType;
+  name: string;
+  status: TraceSpanStatus;
+  startedAt: string;
+  completedAt: string | null;
+  durationMs: number | null;
+  error: string | null;
+  usage: {
+    inputTokens?: number;
+    cachedInputTokens?: number;
+    outputTokens?: number;
+  } | null;
+  metadata: Record<string, unknown>;
+}
+
+export interface RunTrace {
+  traceId: string;
+  runId: string;
+  agentId: string;
+  spans: TraceSpan[];
+}
+
 export interface AgentRun {
   id: string;
   agentId: string;
+  traceId: string;
   status: RunStatus;
   prompt: string;
   output: string | null;

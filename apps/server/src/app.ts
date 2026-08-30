@@ -22,6 +22,9 @@ const updateAgentBody = createAgentBody.partial().refine(
 const messageBody = z.object({
   content: z.string().trim().min(1).max(50_000),
 });
+const traceQuery = z.object({
+  status: z.enum(["running", "completed", "failed", "cancelled"]).optional(),
+});
 
 export async function createApp(
   config: AppConfig,
@@ -131,6 +134,17 @@ export async function createApp(
   app.get("/api/runs/:id", async (request) => {
     const { id } = runIdParams.parse(request.params);
     return { run: service.getRun(id) };
+  });
+
+  app.get("/api/runs/:id/trace", async (request) => {
+    const { id } = runIdParams.parse(request.params);
+    const { status } = traceQuery.parse(request.query);
+    const trace = service.getRunTrace(id);
+    return {
+      trace: status
+        ? { ...trace, spans: trace.spans.filter((span) => span.status === status) }
+        : trace,
+    };
   });
 
   app.get("/api/snapshots/:id/diff", async (request) => {
