@@ -142,7 +142,7 @@ later messages.
 Press `Ctrl+C` in the startup terminal. The script removes temporary Runtime
 containers but keeps Agent workspaces and conversations.
 
-- macOS state: `~/.volc-agent-launchpad/`
+- macOS state: `.data/`, `workspaces/`, and `codex-home/` in the repository
 - Linux state: `.local/`
 - Custom location: set `LOCAL_POC_DATA_ROOT`
 

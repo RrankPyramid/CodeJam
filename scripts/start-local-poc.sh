@@ -94,8 +94,8 @@ if [[ -n "${LOCAL_POC_DATA_ROOT:-}" ]]; then
   export AGENT_WORKSPACE_ROOT="$local_state_root/workspaces"
   export CODEX_HOME="$local_state_root/codex-home"
 elif [[ "$(uname -s)" == "Darwin" ]]; then
-  local_state_root="${HOME}/.volc-agent-launchpad"
-  export APP_DATA_DIR="${APP_DATA_DIR:-$local_state_root/data}"
+  local_state_root="$repo_dir"
+  export APP_DATA_DIR="${APP_DATA_DIR:-$local_state_root/.data}"
   export AGENT_WORKSPACE_ROOT="${AGENT_WORKSPACE_ROOT:-$local_state_root/workspaces}"
   export CODEX_HOME="${CODEX_HOME:-$local_state_root/codex-home}"
 else
