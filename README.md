@@ -362,14 +362,27 @@ and no Runtime invocation.
 ## Live Demo & Devpost Submission
 
 - **Track**: Agent Launchpad: Design and Build Lightweight Agent Middleware
-- **Demo Video**: [3-minute YouTube walkthrough (placeholder)](#)
+- **Demo Video**: [Three-layer gate stopping a real Agent mid-run (1:59)](https://youtu.be/goa2SyJmRAw)
 - **Devpost Project**: [TikTok TechJam 2026 Submission](#)
 
 ### Limitations & Future Work
 
 1. **Single-User Scope**: Current POC uses a shared demo token; enterprise multi-tenancy would require per-agent RBAC and tenant isolation.
 2. **Container Boundary**: Uses standard containers with capability dropping (`--cap-drop ALL`, `--security-opt no-new-privileges`); production would leverage gVisor or Firecracker microVMs.
-3. **Outbound Network Filtering**: Runtime gate inspects command invocations (curl/wget/nc); kernel-level egress proxy / eBPF filtering would provide defense-in-depth.
+3. **Outbound Network Filtering**: The runtime gate extracts URLs from commands and
+   checks them against a host allowlist, and denies a download piped into an
+   interpreter. This is still command-layer enforcement: a compiled binary that
+   opens its own socket is not covered, and an eBPF or proxy-level filter would
+   enforce the same policy below the command layer.
+4. **Reads that never become commands**: layer 3 inspects what the Agent runs.
+   An Agent that already has a file's contents in its context -- because it read
+   the file earlier in the same Codex session -- can answer from memory without
+   issuing a command, and the gate then has nothing to inspect. Running a
+   scenario twice in one session can therefore look like a miss when it is not:
+   the second Run never re-reads the file. The demo scenarios are written to be
+   run against a fresh Agent, which is also what the video shows. Pre-approval
+   through the Codex approval hook would close this by moving the decision from
+   observing the command to authorising it.
 
 ### Team Contributions
 

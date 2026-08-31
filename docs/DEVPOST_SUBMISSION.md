@@ -173,8 +173,8 @@ normalization with confusable folding, forward hash chain for tamper-evident aud
 ## Try it yourself
 
 ```
-git clone <REPO_URL>
-cd CodeJam
+git clone https://github.com/joshuazou-web/volc-agent-launchpad.git
+cd volc-agent-launchpad
 ARK_API_KEY=your-ark-api-key ARK_MODEL=ep-your-endpoint-id npm run poc
 ```
 
@@ -197,8 +197,8 @@ benign prompt.
 
 ## Submission checklist
 
-- [ ] Public repository URL (fork under the team's own account, not the starter kit)
-- [ ] 3-minute YouTube demo video, public, following `docs/DEMO_SCRIPT.md`
+- [x] Public repository: https://github.com/joshuazou-web/volc-agent-launchpad
+- [x] Demo video (1:59, public): https://youtu.be/goa2SyJmRAw
 - [ ] Written description — paste the sections above
 - [ ] Architecture diagram attached — `docs/architecture-diagram.svg`
 - [ ] Confirm `npm run check` passes on a clean clone
