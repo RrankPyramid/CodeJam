@@ -40,7 +40,32 @@ Prepared for the TikTok TechJam 2026 presentation and evaluation.
 
 ---
 
-### Q5: "What is your threat model and what are your current limitations?"
+### Q5: "Every blocked Run in your demo says `failed`. Is the demo broken?"
+
+No — that is the intended value, and it is worth being precise about why.
+
+`RunStatus` answers "did this Run finish?", not "did the middleware work?". A Run
+the gate stopped did not finish, so it cannot be `completed`; the enum's only
+other terminal values are `failed` and `cancelled`. Every denial in the demo
+video is therefore a `failed` Run in which the gate did exactly its job.
+
+The honest weakness is that `failed` is also what a Run gets when the model
+provider returns an error, so the status field alone does not separate "we
+stopped it" from "it broke". Three things do:
+
+| Outcome | Trace event | Console |
+| :--- | :--- | :--- |
+| Denied at the prompt | `policy.denied` | "Blocked before Runtime" |
+| Stopped mid-execution | `runtime.blocked` | "Stopped mid-run" |
+| Execution failed | `runner.failed` | "Runtime failed" |
+
+This is not hypothetical: while recording the demo we read `failed` on a Run and
+assumed the gate had stopped it, when the model provider had actually rate
+limited us. The evidence panel showed the difference immediately; the status
+field had not. Adding a `blocked` status would make the most prominent field
+self-describing, and it is the change we would make first with more time.
+
+### Q6: "What is your threat model and what are your current limitations?"
 **Answer:**
 - **In Scope**: Prompt injection, credential extraction, destructive workspace filesystem actions, workspace escape attempts, network exfiltration commands.
 - **Out of Scope / Future Work**:

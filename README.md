@@ -120,6 +120,17 @@ observe are deliberately not claimed, and a test asserts they stay unclaimed.
 - `GET /api/runs/:id/audit` returns a compact audit record with the prompt,
   policy decision, and trace events for one Run.
 
+**Reading `status` on a denied Run.** `RunStatus` records whether a Run
+finished, not whether the middleware behaved correctly, so a Run the gate stopped
+is `failed` rather than `completed` — it did not complete. That is the same
+value a Run gets when the model provider errors out, so `status` alone does not
+tell the two apart. The trace event does: `policy.denied` and `runtime.blocked`
+mean the gate stopped it, `runner.failed` means execution broke. The console
+shows this distinction directly as "Blocked before Runtime", "Stopped mid-run"
+and "Runtime failed". Splitting the enum would make `status` self-describing;
+we left it alone rather than change a core type late, and wrote this down
+instead.
+
 The critical server test asserts that policy-denied prompts never reach the
 Runtime:
 
