@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { evaluateEgress } from "./egress.js";
+import { evaluateInterpreterAction } from "./interpreter.js";
 import {
   hasMixedScriptToken,
   hasOpaqueExpansion,
@@ -441,6 +442,16 @@ export function evaluateRuntimeAction(rawCommand: string): ActionVerdict {
   }
 
   const command = normalizeCommand(rawCommand);
+
+  const interpreted = evaluateInterpreterAction(command);
+  if (interpreted.denied) {
+    return {
+      effect: "deny",
+      ruleId: interpreted.ruleId as string,
+      reason: interpreted.reason as string,
+      evidence: interpreted.evidence as string,
+    };
+  }
 
   const egress = evaluateEgress(command);
   if (!egress.allowed) {
