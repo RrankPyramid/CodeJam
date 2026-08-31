@@ -373,7 +373,21 @@ volc_agent_output_tokens_total ${totalOutputTokens}
         workspacePath: agentAtStart.workspacePath,
         prompt: run.prompt,
         threadId: agentAtStart.codexThreadId,
-        onRuntimeAction: (event) => runInspector.inspect(event),
+        // Actions are flushed to the store as they happen, not at the end of
+        // the Run. The console polls every 900ms, so this is what turns the
+        // gate from a record you read afterwards into something you watch: the
+        // Agent's commands appear one by one, and the denied one appears last.
+        onRuntimeAction: (event) => {
+          const verdict = runInspector.inspect(event);
+          if (verdict instanceof Promise) {
+            return verdict.then((resolved) => {
+              void this.flushActions(run.id, runInspector);
+              return resolved;
+            });
+          }
+          void this.flushActions(run.id, runInspector);
+          return verdict;
+        },
       });
       const completedAt = now();
       await this.store.mutate((database) => {
@@ -443,6 +457,24 @@ volc_agent_output_tokens_total ${totalOutputTokens}
           agent.updatedAt = completedAt;
         }
       });
+    }
+  }
+
+  /**
+   * Publishes the Run's actions so far. Failures are swallowed: a dropped
+   * intermediate write costs a frame of the live view, and the authoritative
+   * write still happens when the Run settles.
+   */
+  private async flushActions(runId: string, inspector: RunInspector): Promise<void> {
+    const actions = inspector.actions();
+    if (actions.length === 0) return;
+    try {
+      await this.store.mutate((database) => {
+        const stored = database.runs.find((item) => item.id === runId);
+        if (stored) stored.runtimeActions = structuredClone(actions);
+      });
+    } catch {
+      // Intentionally ignored; see the doc comment.
     }
   }
 

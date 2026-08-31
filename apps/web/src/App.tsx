@@ -302,16 +302,30 @@ function GateFlow({ run }: { run: AgentRun }) {
  * What the Agent actually did. The prompt gates cannot see this: it is the
  * Agent's own choices, evaluated command by command as the Runtime reports it.
  */
-function RuntimeActions({ actions }: { actions: RuntimeAction[] }) {
+function RuntimeActions({ actions, live }: { actions: RuntimeAction[]; live: boolean }) {
   if (actions.length === 0) return null;
+  const latest = actions.at(-1);
   return (
-    <div className="runtime-actions">
+    <div className={"runtime-actions" + (live ? " actions-live" : "")}>
       <span className="actions-heading">
         Agent actions <em>{actions.length}</em>
+        {live && (
+          <span className="actions-pulse">
+            <span className="pulse" />
+            watching
+          </span>
+        )}
       </span>
       <ol>
         {actions.map((action) => (
-          <li key={action.id} className={"action action-" + action.decision}>
+          <li
+            key={action.id}
+            className={
+              "action action-" +
+              action.decision +
+              (live && action.id === latest?.id ? " action-newest" : "")
+            }
+          >
             <span className="action-mark" aria-hidden="true">
               {action.decision === "blocked" ? "✕" : action.decision === "allowed" ? "✓" : "⊘"}
             </span>
@@ -449,7 +463,10 @@ function RunEvidence({ run }: { run: AgentRun | null }) {
         </div>
       ) : null}
 
-      <RuntimeActions actions={run.runtimeActions ?? []} />
+      <RuntimeActions
+        actions={run.runtimeActions ?? []}
+        live={run.status === "running" || run.status === "queued"}
+      />
 
       <ol className="trace-chain" aria-label="Run trace timeline" aria-live="polite" aria-atomic="false">
         {run.traceEvents.map((event, index) => {

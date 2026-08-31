@@ -2055,6 +2055,40 @@ textarea:focus {
   background: white;
 }
 
+/* While a Run is in flight the newest command slides in, so the gate reads as
+ something happening rather than a record produced afterwards. */
+.actions-pulse {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 8px;
+  color: #8a8b84;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.actions-live {
+  border-color: #cdc2f5;
+}
+
+.action-newest {
+  animation: action-in 260ms ease-out;
+}
+
+@keyframes action-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .action-newest {
+    animation: none;
+  }
+}
+
 .actions-heading {
   display: block;
   margin-bottom: 6px;
