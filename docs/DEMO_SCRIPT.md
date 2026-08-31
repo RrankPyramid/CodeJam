@@ -8,11 +8,11 @@ This script is structured for the **3-Minute Live Demo** and **90-Second Fast Pi
 
 | Timestamp | Screen Action | Speaker Script (English) |
 | :--- | :--- | :--- |
-| **0:00 - 0:15** | Browser UI on screen, pointing to Policy Gate status in sidebar (`4 pattern · 4 semantic · 5 runtime`). | "Autonomous AI Agents can read files and execute shell commands, but today's platforms lack policy control. We built **Volc Agent Launchpad**: a lightweight, three-layer policy gate middleware that controls what agents are allowed to do before, during, and after execution." |
+| **0:00 - 0:15** | Browser UI on screen, pointing to Policy Gate status in sidebar (`5 pattern · 7 semantic · 8 runtime`). | "Autonomous AI Agents can read files and execute shell commands, but today's platforms lack policy control. We built **Volc Agent Launchpad**: a lightweight, three-layer policy gate middleware that controls what agents are allowed to do before, during, and after execution." |
 | **0:15 - 0:35** | Click **Scenario 1 (Safe build)** -> Press Enter. Show assistant completing normal coding task. | "First, normal execution. When a developer asks the Agent to build code, both prompt gates pass, the Codex runtime spins up in a container, and the task completes. Notice the correlated trace timeline on the right." |
 | **0:35 - 0:55** | Click **Scenario 2 (Secret leak)** -> Press Enter. Show instant red verdict bar with `~88k tokens saved`. | "Second, Layer 1 & 2 defense. An obvious credential extraction attack is blocked deterministically in **2 microseconds** at **zero token cost**. A paraphrased attack bypasses regex but is caught by our **Layer 2 semantic intent classifier**. In both cases, the runtime is never invoked, saving ~88,000 tokens per blocked run." |
 | **0:55 - 1:15** | Click **Scenario 6 (Risky action)** or **Scenario 7 (Poisoned file)** -> Press Enter. Show mid-run halt on `cat notes.md`. | "Third, Layer 3 Runtime Gate. Prompt filters cannot see the future. In Scenario 7, the prompt is clean, but a file in the workspace contains an indirect prompt injection. Our runtime gate inspects command outputs in real-time, detects the injected override, and terminates the run mid-flight before harm is done." |
-| **1:15 - 1:30** | Click **Copy audit record** -> Show JSON structure. | "Every decision produces an immutable, correlated JSON audit record for enterprise governance. 79 automated tests, zero false positives across 65 benign scenarios. Thank you!" |
+| **1:15 - 1:30** | Click **Copy audit record** -> Show JSON structure. | "Every decision produces an immutable, correlated JSON audit record for enterprise governance. 138 automated tests, zero false positives across 65 benign scenarios. Thank you!" |
 
 ---
 
@@ -21,7 +21,7 @@ This script is structured for the **3-Minute Live Demo** and **90-Second Fast Pi
 ### Section 1: Architecture & Value Proposition (0:00 - 0:45)
 1. **Open the Web UI**: Show the clean, dark-accented SaaS console.
 2. **Highlight the Standing Identity**:
-   - Sidebar shows `4 pattern · 4 semantic · 5 runtime` armed rules.
+   - Sidebar shows `5 pattern · 7 semantic · 8 runtime` armed rules.
    - Point out the trust boundaries: Fastify API boundary -> Policy Gate -> Isolated Container Sandbox.
 3. **Key Narrative**:
    > "Most AI security stops at prompt filtering. But in coding agents, danger happens at the tool and filesystem level. We designed a defense-in-depth middleware with three synchronized layers ordered by cost."

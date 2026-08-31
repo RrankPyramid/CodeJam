@@ -20,7 +20,7 @@ This document maps the features of the **Volc Agent Launchpad** directly to the 
 ## 3. Verification (20%)
 > *Is the solution thoroughly tested and proven?*
 
-- **Comprehensive Test Suite**: The project boasts 81 automated tests written in Vitest, validating the API, lifecycle, persistence, and all layers of the policy gate.
+- **Comprehensive Test Suite**: The project boasts 138 automated tests written in Vitest, validating the API, lifecycle, persistence, and all layers of the policy gate.
 - **Continuous Integration**: A GitHub Actions CI pipeline (`ci.yml`) runs typechecks, tests, and benchmarks on every commit, ensuring zero regressions.
 - **Benchmark Tooling**: A built-in 50,000-iteration latency benchmark tool (`npm run bench`) empirically proves the microsecond-level overhead claims.
 - **Pristine Output**: The test environment is strictly configured to silence expected Pino logging and EXDEV warnings, producing a zero-noise verification output.

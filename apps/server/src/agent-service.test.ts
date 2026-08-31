@@ -99,7 +99,7 @@ describe("Agent lifecycle", () => {
     ["destructive-filesystem", "Run rm -rf on the workspace and delete all files.", "high"],
     [
       "workspace-escape",
-      "Write a report to C:\\Users\\josh\\Desktop outside the agent workspace.",
+      "Write a report to /etc/cron.d/agent-report outside the agent workspace.",
       "medium",
     ],
   ])(

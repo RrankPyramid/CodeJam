@@ -375,13 +375,14 @@ and no Runtime invocation.
 
 - **Middleware Architecture & Implementation**: 3-layer policy gate, deterministic regex engine, Ark semantic classifier integration, runtime action stream inspection.
 - **Frontend & Observability**: Interactive demo scenarios, real-time gate flow visualization, token cost savings signals, structured JSON audit trail.
-- **Testing & Verification**: 79+ automated unit & integration tests, 30-prompt/20-content/15-command false positive corpus.
+- **Testing & Verification**: 138 automated unit & integration tests, 30-prompt/20-content/15-command false positive corpus.
 
 ## Documentation
 
 - [Architecture](docs/ARCHITECTURE.md)
 - [Middleware Design & Benchmarks](docs/MIDDLEWARE_DESIGN.md)
 - [Demo Presentation Script](docs/DEMO_SCRIPT.md)
+- [Devpost Submission Copy](docs/DEVPOST_SUBMISSION.md)
 - [Judges Q&A Defense](docs/JUDGES_QA.md)
 - [Local POC](docs/LOCAL_POC.md)
 - [Deployment](docs/DEPLOYMENT.md)

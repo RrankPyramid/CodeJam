@@ -56,13 +56,13 @@
   <rect x="380" y="265" width="440" height="40" rx="4" fill="#21262d" stroke="#58a6ff" stroke-width="2"/>
   <text x="390" y="283" font-family="sans-serif" font-size="13" font-weight="bold" fill="#58a6ff">Layer 1: Pattern Rules</text>
   <text x="540" y="283" font-family="sans-serif" font-size="12" fill="#8b949e">(deterministic, 0 tokens, ~2µs)</text>
-  <text x="390" y="298" font-family="sans-serif" font-size="12" fill="#c9d1d9">3 deny rules + 1 default-allow</text>
+  <text x="390" y="298" font-family="sans-serif" font-size="12" fill="#c9d1d9">4 deny rules + 1 default-allow</text>
 
   <!-- Layer 2 -->
   <rect x="380" y="325" width="440" height="40" rx="4" fill="#21262d" stroke="#d29922" stroke-width="2"/>
   <text x="390" y="343" font-family="sans-serif" font-size="13" font-weight="bold" fill="#d29922">Layer 2: Semantic Classifier</text>
   <text x="575" y="343" font-family="sans-serif" font-size="12" fill="#8b949e">(model-judged, ~500 tokens, ~3s)</text>
-  <text x="390" y="358" font-family="sans-serif" font-size="12" fill="#c9d1d9">4 intent categories via BytePlus ModelArk</text>
+  <text x="390" y="358" font-family="sans-serif" font-size="12" fill="#c9d1d9">7 intent categories via BytePlus ModelArk</text>
 
   <!-- Decision -->
   <rect x="380" y="385" width="440" height="30" rx="4" fill="#21262d" stroke="#30363d" stroke-width="2"/>
@@ -76,7 +76,7 @@
   <rect x="360" y="465" width="480" height="70" rx="4" fill="#21262d" stroke="#58a6ff" stroke-width="2"/>
   <text x="370" y="485" font-family="sans-serif" font-size="13" font-weight="bold" fill="#58a6ff">Layer 3: Runtime Action Gate</text>
   <text x="570" y="485" font-family="sans-serif" font-size="12" fill="#8b949e">(per command, 0 tokens)</text>
-  <text x="370" y="505" font-family="sans-serif" font-size="12" fill="#c9d1d9">5 action rules + injected instruction detection</text>
+  <text x="370" y="505" font-family="sans-serif" font-size="12" fill="#c9d1d9">8 action rules: interpreter, egress, homoglyph, injection</text>
   <text x="370" y="525" font-family="sans-serif" font-size="12" fill="#c9d1d9">Semantic escalation on read content (max 4/Run)</text>
 
   <!-- JSON Store and Audit Trail -->
@@ -84,7 +84,7 @@
   <text x="130" y="625" font-family="sans-serif" font-size="14" font-weight="bold" fill="#c9d1d9" text-anchor="middle">JSON Store (persist)</text>
 
   <rect x="290" y="600" width="300" height="40" rx="6" fill="#21262d" stroke="#3fb950" stroke-width="2"/>
-  <text x="440" y="625" font-family="sans-serif" font-size="14" font-weight="bold" fill="#c9d1d9" text-anchor="middle">Audit Trail (trace events + runtime actions)</text>
+  <text x="440" y="625" font-family="sans-serif" font-size="14" font-weight="bold" fill="#c9d1d9" text-anchor="middle">Audit Trail (hash-chained trace + runtime actions)</text>
 
   <!-- Arrows -->
   <line x1="200" y1="120" x2="200" y2="155" stroke="#8b949e" stroke-width="2" marker-end="url(#arrow)" />
