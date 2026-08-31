@@ -1,6 +1,6 @@
 # Security policy
 
-Volc Agent Launchpad is a hackathon proof of concept. Only the latest revision
+Volc Agent sentinel is a hackathon proof of concept. Only the latest revision
 on the default branch is supported.
 
 ## Report a vulnerability
@@ -11,7 +11,7 @@ credentials, personal data, or exploit details in an issue.
 
 ## Known limitations
 
-- Shared demo token; no user identity, authorization, RBAC, or tenant isolation
+- Authenticated principals from a static registry; no authorization, RBAC, or tenant isolation
 - No CSRF protection
 - No per-Agent container boundary in ECS mode
 - Ordinary local containers, not hardened multi-tenant sandboxes
@@ -23,9 +23,9 @@ credentials, personal data, or exploit details in an issue.
 ## Safe use
 
 - Use a dedicated development machine or disposable ECS instance.
-- Use a scoped, revocable Ark key and a unique `APP_AUTH_TOKEN`.
+- Use a scoped, revocable Ark key and a unique token per principal in `APP_PRINCIPALS`.
 - Keep local use on loopback and restrict ECS Web and SSH CIDRs.
-- Add HTTPS before sending the shared token over an untrusted network.
+- Add HTTPS before sending principal tokens over an untrusted network.
 - Never mount production data or provide Volcengine account AK/SK to Agents.
 - Stop the POC, destroy test resources, and revoke keys after the event.
 

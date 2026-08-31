@@ -4,16 +4,61 @@ set -euo pipefail
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_dir"
 
+log() {
+  printf '[local-poc] %s\n' "$*" >&2
+}
+
+# Load a simple dotenv file without executing it as shell code. Values already
+# exported by the caller win, so one-off overrides still work:
+#   ARK_MODEL=ep-review npm run poc
+load_env_file() {
+  local file="$1"
+  local line key value
+
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    [[ "$line" =~ ^[[:space:]]*$ ]] && continue
+    [[ "$line" =~ ^[[:space:]]*# ]] && continue
+    if [[ ! "$line" =~ ^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]]; then
+      log "Invalid dotenv line in $file; expected KEY=value."
+      return 2
+    fi
+
+    key="${BASH_REMATCH[1]}"
+    value="${BASH_REMATCH[2]}"
+    value="${value#"${value%%[![:space:]]*}"}"
+    value="${value%"${value##*[![:space:]]}"}"
+    if [[ "$value" == \"*\" && "$value" == *\" ]]; then
+      value="${value:1:${#value}-2}"
+    elif [[ "$value" == \'*\' && "$value" == *\' ]]; then
+      value="${value:1:${#value}-2}"
+    fi
+
+    if [[ -z "${!key+x}" ]]; then
+      printf -v "$key" '%s' "$value"
+      export "$key"
+    fi
+  done < "$file"
+}
+
+env_file="${LOCAL_POC_ENV_FILE:-$repo_dir/.env}"
+if [[ -n "${LOCAL_POC_ENV_FILE:-}" && ! -f "$env_file" ]]; then
+  log "LOCAL_POC_ENV_FILE does not exist: $env_file"
+  exit 2
+fi
+if [[ -f "$env_file" ]]; then
+  log "Loading configuration from $env_file (exported shell values take precedence)."
+  load_env_file "$env_file"
+fi
+
 runtime_image="${CONTAINER_RUNTIME_IMAGE:-volc-agent-runtime:local}"
+broker_image="${CONTAINER_EGRESS_BROKER_IMAGE:-volc-egress-broker:local}"
 runtime_base_image="${CONTAINER_RUNTIME_BASE_IMAGE:-node:22-bookworm-slim}"
 runtime_apt_mirror="${CONTAINER_APT_MIRROR:-}"
 runtime_apt_security_mirror="${CONTAINER_APT_SECURITY_MIRROR:-}"
 runtime_apt_packages="${CONTAINER_RUNTIME_APT_PACKAGES:-ca-certificates git ripgrep}"
 codex_sandbox_mode="${CODEX_SANDBOX_MODE:-workspace-write}"
-
-log() {
-  printf '[local-poc] %s\n' "$*" >&2
-}
+container_egress_isolation="${CONTAINER_EGRESS_ISOLATION:-true}"
 
 engine_works() {
   "$1" info >/dev/null 2>&1
@@ -94,7 +139,7 @@ if [[ -n "${LOCAL_POC_DATA_ROOT:-}" ]]; then
   export AGENT_WORKSPACE_ROOT="$local_state_root/workspaces"
   export CODEX_HOME="$local_state_root/codex-home"
 elif [[ "$(uname -s)" == "Darwin" ]]; then
-  local_state_root="${HOME}/.volc-agent-launchpad"
+  local_state_root="${HOME}/.volc-agent-sentinel"
   export APP_DATA_DIR="${APP_DATA_DIR:-$local_state_root/data}"
   export AGENT_WORKSPACE_ROOT="${AGENT_WORKSPACE_ROOT:-$local_state_root/workspaces}"
   export CODEX_HOME="${CODEX_HOME:-$local_state_root/codex-home}"
@@ -109,6 +154,15 @@ export RUNTIME_INSTANCE_ID="${RUNTIME_INSTANCE_ID:-local-$(id -u)-$(printf '%s' 
 mkdir -p "$APP_DATA_DIR" "$AGENT_WORKSPACE_ROOT" "$CODEX_HOME"
 log "Persistent state: $local_state_root"
 export CONTAINER_USER="${CONTAINER_USER:-$(id -u):$(id -g)}"
+
+if [[ "$container_egress_isolation" == "true" ]]; then
+  log "Building $broker_image from Dockerfile.egress-broker (base: $runtime_base_image)."
+  "$engine" build \
+    --file Dockerfile.egress-broker \
+    --build-arg "NODE_IMAGE=$runtime_base_image" \
+    --tag "$broker_image" \
+    .
+fi
 
 log "Building $runtime_image from Dockerfile.runtime (base: $runtime_base_image)."
 "$engine" build \
@@ -130,7 +184,7 @@ if ! "$engine" run --rm \
   --mount "type=bind,src=$AGENT_WORKSPACE_ROOT,dst=/workspace" \
   --mount "type=bind,src=$CODEX_HOME,dst=/codex-home" \
   "$runtime_image" sh -lc \
-    'touch /workspace/.launchpad-write-test /codex-home/.launchpad-write-test && rm /workspace/.launchpad-write-test /codex-home/.launchpad-write-test'; then
+    'touch /workspace/.sentinel-write-test /codex-home/.sentinel-write-test && rm /workspace/.sentinel-write-test /codex-home/.sentinel-write-test'; then
   log "The container engine cannot mount $local_state_root."
   log "Set LOCAL_POC_DATA_ROOT to a directory shared with Docker/Colima/Podman."
   exit 2
@@ -156,7 +210,7 @@ export CONTAINER_RUNTIME_IMAGE="$runtime_image"
 cleanup() {
   local container_ids
   container_ids="$($engine ps --all --quiet \
-    --filter label=io.codejam.launchpad=agent-runtime \
+    --filter label=io.codejam.sentinel=agent-runtime \
     --filter "label=io.codejam.instance-id=$RUNTIME_INSTANCE_ID" 2>/dev/null || true)"
   if [[ -n "$container_ids" ]]; then
     log "Removing remaining Agent Runtime containers for $RUNTIME_INSTANCE_ID."

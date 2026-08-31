@@ -1,15 +1,39 @@
 import cors from "@fastify/cors";
 import fastifyStatic from "@fastify/static";
 import Fastify, { type FastifyInstance } from "fastify";
-import { timingSafeEqual } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import type { AppConfig } from "./config.js";
 import { HttpError } from "./errors.js";
 import type { AgentService } from "./agent-service.js";
+import { buildEvaluationSummary } from "./evaluation-summary.js";
+import { runEvaluationSummary } from "@sentinel/evaluation";
+import { evaluationDeps } from "./evaluation-deps.js";
+import type { Principal } from "./principals.js";
+
+declare module "fastify" {
+  interface FastifyRequest {
+    /** Resolved from the presented credential. Never client-supplied. */
+    principal: Principal | null;
+  }
+}
 
 const agentIdParams = z.object({ id: z.string().uuid() });
 const runIdParams = z.object({ id: z.string().uuid() });
+const approvalIdParams = z.object({ id: z.string().uuid() });
+// .strict() is load-bearing: Zod strips unknown keys by default, so a client
+// still sending `actor` would be silently ignored — the hole hidden rather than
+// closed. Strict mode fails the request and says the field is gone.
+const approvalDecisionBody = z
+  .object({
+    decision: z.enum(["approve", "deny"]),
+    // Required: the audit trail claims every decision records why, so enforce it.
+    reason: z.string().trim().min(1).max(2000),
+  })
+  .strict();
+const budgetContinuationBody = z
+  .object({ decision: z.enum(["continue", "stop"]) })
+  .strict();
 const createAgentBody = z.object({
   name: z.string().trim().min(1).max(80),
   description: z.string().max(500).optional(),
@@ -42,33 +66,44 @@ export async function createApp(
         : false,
   });
 
+  app.decorateRequest("principal", null);
+
   app.addHook("onRequest", async (request, reply) => {
+    // Gate on the ROUTED path, not the raw URL. find-my-way matches on
+    // decodeURI(path), so `/%61pi/agents` reaches the `/api/agents` handler
+    // while its raw URL does not start with "/api/" — gating on the raw string
+    // let an unauthenticated caller read and delete agents. routeOptions.url is
+    // the route pattern (e.g. "/api/agents/:id") and is undefined when nothing
+    // matched, which leaves 404 handling alone.
+    const routePath = request.routeOptions?.url ?? "";
     if (
-      !config.authToken ||
-      !request.url.startsWith("/api/") ||
-      request.url === "/api/health" ||
-      request.url === "/api/auth"
+      !routePath.startsWith("/api/") ||
+      routePath === "/api/health" ||
+      routePath === "/api/auth"
     ) {
       return;
     }
     const header = request.headers.authorization ?? "";
-    const candidate = header.startsWith("Bearer ") ? header.slice(7) : "";
-    const expectedBuffer = Buffer.from(config.authToken);
-    const candidateBuffer = Buffer.from(candidate);
-    const valid =
-      candidateBuffer.length === expectedBuffer.length &&
-      timingSafeEqual(candidateBuffer, expectedBuffer);
-    if (!valid) {
+    const token = header.startsWith("Bearer ") ? header.slice(7) : "";
+    request.principal = config.principals.resolve(token);
+    // With no principals configured the API stays open, exactly as it was with
+    // an empty APP_AUTH_TOKEN. Approvals refuse separately on a null principal,
+    // so an unattributable decision is impossible either way.
+    if (config.principals.size > 0 && !request.principal) {
       return reply.code(401).send({ error: "Authentication required" });
     }
   });
 
   app.get("/api/health", async () => ({
     ok: true,
-    service: "volc-agent-launchpad",
+    service: "volc-agent-sentinel",
   }));
 
-  app.get("/api/auth", async () => ({ required: config.authToken.length > 0 }));
+  app.get("/api/auth", async () => ({ required: config.principals.size > 0 }));
+
+  // Lets the UI name the principal it is deciding as. This cannot fold into
+  // /api/auth, which is exempt from the hook and so has no principal to report.
+  app.get("/api/me", async (request) => ({ principal: request.principal }));
 
   app.get("/api/system", async () => service.systemInfo());
 
@@ -121,6 +156,55 @@ export async function createApp(
     const body = messageBody.parse(request.body);
     const result = await service.sendMessage(id, body.content);
     return reply.code(202).send(result);
+  });
+
+  app.get("/api/agents/:id/policy-events", async (request) => {
+    const { id } = agentIdParams.parse(request.params);
+    return { policyEvents: service.getPolicyEvents(id) };
+  });
+
+  app.get("/api/agents/:id/approvals", async (request) => {
+    const { id } = agentIdParams.parse(request.params);
+    return { approvals: service.listApprovals(id) };
+  });
+
+  app.post("/api/approvals/:id", async (request, reply) => {
+    // Identity before content: an unattributable decision is refused before the
+    // approval id or the body is even considered.
+    const principal = request.principal;
+    if (!principal) {
+      return reply.code(401).send({
+        error:
+          "Resolving an approval requires an authenticated principal. Set APP_PRINCIPALS " +
+          "and present that principal's token.",
+      });
+    }
+    const { id } = approvalIdParams.parse(request.params);
+    const body = approvalDecisionBody.parse(request.body);
+    const result = await service.resolveApproval(id, body.decision, principal, body.reason);
+    return reply.code(200).send(result);
+  });
+
+  app.post("/api/budget-continuations/:id", async (request, reply) => {
+    const { id } = approvalIdParams.parse(request.params);
+    const body = budgetContinuationBody.parse(request.body);
+    const result = await service.resolveBudgetContinuation(id, body.decision, request.principal);
+    return reply.code(200).send(result);
+  });
+
+  app.get("/api/evaluation", async () => buildEvaluationSummary());
+
+  // The pentest suite ("library of tests") as an on-demand measurement: every
+  // middleware profile over the tagged bypass catalog plus operational cost.
+  // ?refresh=1 bypasses the short cache. Runs inside this process against the
+  // real middleware (evaluationDeps) — no model, no external test app.
+  app.get("/api/pentest", async (request) => {
+    // Fastify query values can be string | string[] (repeated params) or
+    // absent; handle all three instead of casting to a single string.
+    const refreshRaw = (request.query as Record<string, unknown>).refresh;
+    const refresh =
+      refreshRaw === "1" || (Array.isArray(refreshRaw) && refreshRaw.includes("1"));
+    return runEvaluationSummary({ deps: evaluationDeps, refresh });
   });
 
   app.get("/api/runs/:id", async (request) => {

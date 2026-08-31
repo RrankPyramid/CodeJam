@@ -1,4 +1,14 @@
-import type { Agent, AgentRun, Message, SystemInfo } from "./types";
+import type {
+  Agent,
+  AgentRun,
+  ApprovalRequest,
+  EvaluationSummary,
+  Message,
+  EvaluationRunSummary,
+  PolicyDecision,
+  Principal,
+  SystemInfo,
+} from "./types";
 
 export class ApiError extends Error {
   constructor(
@@ -34,6 +44,7 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
 
 export const api = {
   auth: () => request<{ required: boolean }>("/api/auth"),
+  me: () => request<{ principal: Principal | null }>("/api/me"),
   system: () => request<SystemInfo>("/api/system"),
   listAgents: () => request<{ agents: Agent[] }>("/api/agents"),
   createAgent: (body: {
@@ -78,4 +89,28 @@ export const api = {
       },
     ),
   run: (id: string) => request<{ run: AgentRun }>("/api/runs/" + id),
+  evaluation: () => request<EvaluationSummary>("/api/evaluation"),
+  pentest: (refresh = false) =>
+    request<EvaluationRunSummary>("/api/pentest" + (refresh ? "?refresh=1" : "")),
+  policyEvents: (id: string) =>
+    request<{ policyEvents: PolicyDecision[] }>("/api/agents/" + id + "/policy-events"),
+  approvals: (id: string) =>
+    request<{ approvals: ApprovalRequest[] }>("/api/agents/" + id + "/approvals"),
+  resolveApproval: (
+    approvalId: string,
+    decision: "approve" | "deny",
+    reason: string,
+  ) =>
+    request<{ approval: ApprovalRequest; continuationRun: AgentRun | null }>(
+      "/api/approvals/" + approvalId,
+      { method: "POST", body: JSON.stringify({ decision, reason }) },
+    ),
+  resolveBudgetContinuation: (
+    requestId: string,
+    decision: "continue" | "stop",
+  ) =>
+    request<{ approval: ApprovalRequest; continuationRun: AgentRun | null }>(
+      "/api/budget-continuations/" + requestId,
+      { method: "POST", body: JSON.stringify({ decision }) },
+    ),
 };

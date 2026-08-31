@@ -1,16 +1,31 @@
 node_modules/
 dist/
-.env
-.env.production
+**/dist/**
+
+# Never commit local credentials or their editor/backup variants. Keep only the
+# intentionally placeholder-only template under version control.
+.env*
+!.env.example
+
 .data/
 .local/
 data/
 workspaces/
 codex-home/
 coverage/
+
+bench-results.json
 *.log
 *.tsbuildinfo
+# The repo manages dependencies with npm; pnpm-lock.yaml is a foreign lockfile.
+pnpm-lock.yaml
 .DS_Store
 deploy/volcengine/.terraform/
 deploy/volcengine/*.tfstate*
 deploy/volcengine/terraform.tfvars
+tests/scores/
+AGENTS.md
+.vscode
+.skills
+.worktrees/
+.superpowers/
