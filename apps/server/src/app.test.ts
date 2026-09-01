@@ -9,6 +9,10 @@ const service = {
 } as unknown as AgentService;
 
 describe("HTTP boundary", () => {
+  it("defaults a bare checkout to loopback instead of exposing an unauthenticated dev server", () => {
+    expect(loadConfig({ NODE_ENV: "test" }).host).toBe("127.0.0.1");
+  });
+
   it("protects API routes with the configured shared token", async () => {
     const app = await createApp(
       loadConfig({ NODE_ENV: "test", APP_AUTH_TOKEN: "a-strong-test-token" }),
@@ -20,6 +24,31 @@ describe("HTTP boundary", () => {
     const allowed = await app.inject({
       method: "GET",
       url: "/api/agents",
+      headers: { authorization: "Bearer a-strong-test-token" },
+    });
+    expect(allowed.statusCode).toBe(200);
+    await app.close();
+  });
+
+  it("protects API routes whose path contains percent-encoded characters", async () => {
+    const app = await createApp(
+      loadConfig({ NODE_ENV: "test", APP_AUTH_TOKEN: "a-strong-test-token" }),
+      service,
+    );
+
+    const denied = await app.inject({ method: "GET", url: "/%61pi/agents" });
+    expect(denied.statusCode).toBe(401);
+
+    const deniedMutation = await app.inject({
+      method: "POST",
+      url: "/%61pi/agents",
+      payload: { name: "Must not be created" },
+    });
+    expect(deniedMutation.statusCode).toBe(401);
+
+    const allowed = await app.inject({
+      method: "GET",
+      url: "/%61pi/agents",
       headers: { authorization: "Bearer a-strong-test-token" },
     });
     expect(allowed.statusCode).toBe(200);

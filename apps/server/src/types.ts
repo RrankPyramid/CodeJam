@@ -1,5 +1,11 @@
 export type AgentStatus = "ready" | "busy" | "stopped" | "error";
-export type RunStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
+export type RunStatus =
+  | "queued"
+  | "running"
+  | "awaiting_approval"
+  | "completed"
+  | "failed"
+  | "cancelled";
 export type MessageRole = "user" | "assistant";
 
 export interface Agent {
@@ -30,10 +36,32 @@ export interface RunUsage {
   outputTokens?: number;
 }
 
+/** What the pre-run policy gate decided, stored alongside the Run itself. */
+export interface RunPolicySummary {
+  result: "ALLOW" | "DENY" | "REVIEW_REQUIRED";
+  reasonCode: string;
+  intent: "informational" | "action" | "suspicious";
+  intentExplanation: string;
+  riskScore: number;
+  reviewThreshold: number;
+  denyThreshold: number;
+  decisionId: string | null;
+  approvalRequestId: string | null;
+  evaluatedAt: string;
+  riskFactors: Array<{
+    id: string;
+    label: string;
+    riskWeight: number;
+    classification: string;
+    path: string[];
+  }>;
+}
+
 export interface AgentRun {
   id: string;
   agentId: string;
   status: RunStatus;
+  policy?: RunPolicySummary | null;
   prompt: string;
   output: string | null;
   error: string | null;
@@ -41,6 +69,8 @@ export interface AgentRun {
   startedAt: string | null;
   completedAt: string | null;
   createdAt: string;
+  kind?: "codex" | "managed_action";
+  originPrincipalId?: string;
 }
 
 export interface Database {
@@ -48,6 +78,8 @@ export interface Database {
   agents: Agent[];
   messages: Message[];
   runs: AgentRun[];
+  graphNodes: GraphNode[];
+  graphEdges: GraphEdge[];
 }
 
 export interface CreateAgentInput {
@@ -80,3 +112,4 @@ export interface AgentRunner {
   cancel(agentId: string): Promise<boolean>;
   isAvailable(): Promise<boolean>;
 }
+import type { GraphEdge, GraphNode } from "./graph-types.js";

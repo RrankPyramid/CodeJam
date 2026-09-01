@@ -8,7 +8,13 @@ data/
 workspaces/
 codex-home/
 coverage/
+playwright-report/
+test-results/
 *.log
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
 *.tsbuildinfo
 .DS_Store
 deploy/volcengine/.terraform/
