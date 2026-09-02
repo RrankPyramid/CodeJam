@@ -128,6 +128,11 @@ export async function createApp(
     return { run: service.getRun(id) };
   });
 
+  app.get("/api/agents/:id/audit", async (request) => {
+    const { id } = agentIdParams.parse(request.params);
+    return service.getAudit(id);
+  });
+
   if (config.nodeEnv === "production") {
     const webRoot = fileURLToPath(new URL("../../web/dist", import.meta.url));
     await app.register(fastifyStatic, {

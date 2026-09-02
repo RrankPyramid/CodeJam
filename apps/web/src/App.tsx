@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, setAuthToken } from "./api";
-import type { Agent, AgentRun, Message, SystemInfo } from "./types";
+import type { Agent, AgentRun, AuditEntry, Message, SystemInfo } from "./types";
 
 const starterPrompts = [
   "Create a small TypeScript CLI that prints a weather summary from sample JSON.",
@@ -42,6 +42,10 @@ export default function App() {
   const [system, setSystem] = useState<SystemInfo | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showAudit, setShowAudit] = useState(false);
+  const [auditEntries, setAuditEntries] = useState<AuditEntry[]>([]);
+  const [auditChainValid, setAuditChainValid] = useState<boolean | null>(null);
+  const [auditLoading, setAuditLoading] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [prompt, setPrompt] = useState("");
   const [activeRun, setActiveRun] = useState<AgentRun | null>(null);
@@ -99,6 +103,9 @@ export default function App() {
   useEffect(() => {
     setActiveRun(null);
     setShowSettings(false);
+    setShowAudit(false);
+    setAuditEntries([]);
+    setAuditChainValid(null);
     if (!selectedId) {
       setMessages([]);
       return;
@@ -244,6 +251,35 @@ export default function App() {
       await refreshAgents();
     }
   };
+
+  const loadAudit = useCallback(async (agentId: string) => {
+    setAuditLoading(true);
+    try {
+      const result = await api.audit(agentId);
+      if (selectedIdRef.current === agentId) {
+        setAuditEntries(result.entries);
+        setAuditChainValid(result.chainValid);
+      }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setAuditLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!showAudit || !selected) return;
+    void loadAudit(selected.id);
+  }, [showAudit, selected, loadAudit]);
+
+  useEffect(() => {
+    if (!showAudit || !selected) return;
+    if (activeRun && ["queued", "running"].includes(activeRun.status)) return;
+    void loadAudit(selected.id);
+    // Re-check whenever a run finishes, so a just-blocked (or just-allowed)
+    // decision shows up without the person having to manually refresh.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeRun?.status]);
 
   const unlock = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -405,6 +441,13 @@ export default function App() {
               <div className="header-actions">
                 <button
                   className="button button-ghost"
+                  onClick={() => setShowAudit((value) => !value)}
+                  disabled={busy}
+                >
+                  Bulkhead audit
+                </button>
+                <button
+                  className="button button-ghost"
                   onClick={() => setShowSettings((value) => !value)}
                   disabled={busy || selected.status === "busy"}
                 >
@@ -475,6 +518,54 @@ export default function App() {
                   </button>
                 </div>
               </form>
+            )}
+
+            {showAudit && (
+              <section className="settings-panel bulkhead-panel">
+                <div className="settings-title">
+                  <div>
+                    <span className="eyebrow">Middleware evidence</span>
+                    <h2>Bulkhead decisions for this Agent</h2>
+                  </div>
+                  <button type="button" onClick={() => setShowAudit(false)}>×</button>
+                </div>
+                {auditLoading && auditEntries.length === 0 ? (
+                  <Spinner />
+                ) : (
+                  <>
+                    <div className={"chain-status " + (auditChainValid ? "valid" : "invalid")}>
+                      {auditChainValid
+                        ? "Hash chain verified: no entry has been edited, deleted, or reordered."
+                        : "Chain verification failed — audit log may be tampered."}
+                    </div>
+                    {auditEntries.length === 0 ? (
+                      <p className="audit-empty">
+                        No mediated calls yet. Send a message to see identity, budget, and
+                        egress decisions appear here in real time.
+                      </p>
+                    ) : (
+                      <ol className="audit-list">
+                        {auditEntries
+                          .slice()
+                          .reverse()
+                          .map((entry) => (
+                            <li key={entry.seq} className={"audit-entry audit-" + entry.decision.toLowerCase()}>
+                              <div className="audit-entry-head">
+                                <span className="audit-decision">{entry.decision}</span>
+                                <strong>{entry.tool}</strong>
+                                <span className="audit-resource">{entry.resource}</span>
+                              </div>
+                              <p className="audit-reason">{entry.reason}</p>
+                              {entry.taint.length > 0 && (
+                                <p className="audit-taint">tainted from: {entry.taint.join(", ")}</p>
+                              )}
+                            </li>
+                          ))}
+                      </ol>
+                    )}
+                  </>
+                )}
+              </section>
             )}
 
             <section className="playground">

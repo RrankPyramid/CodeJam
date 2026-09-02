@@ -48,3 +48,16 @@ export interface SystemInfo {
   containerEngine: string | null;
   runtime: string;
 }
+
+export interface AuditEntry {
+  seq: number;
+  actor: string;
+  tool: string;
+  resource: string;
+  decision: "ALLOW" | "DENY";
+  reason: string;
+  taint: string[];
+  parent: string | null;
+  prevDigest: string;
+  digest: string;
+}

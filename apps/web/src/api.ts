@@ -1,4 +1,4 @@
-import type { Agent, AgentRun, Message, SystemInfo } from "./types";
+import type { Agent, AgentRun, AuditEntry, Message, SystemInfo } from "./types";
 
 export class ApiError extends Error {
   constructor(
@@ -78,4 +78,6 @@ export const api = {
       },
     ),
   run: (id: string) => request<{ run: AgentRun }>("/api/runs/" + id),
+  audit: (id: string) =>
+    request<{ entries: AuditEntry[]; chainValid: boolean }>("/api/agents/" + id + "/audit"),
 };

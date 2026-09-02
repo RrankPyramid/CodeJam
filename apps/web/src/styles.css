@@ -531,6 +531,100 @@ button {
   gap: 13px;
 }
 
+.bulkhead-panel {
+  max-height: 420px;
+  overflow-y: auto;
+}
+
+.chain-status {
+  font-size: 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  margin-bottom: 12px;
+}
+
+.chain-status.valid {
+  background: #e5f4e9;
+  color: #2f6f45;
+}
+
+.chain-status.invalid {
+  background: #f6dfdc;
+  color: #ac4343;
+}
+
+.audit-empty {
+  font-size: 13px;
+  color: #898a83;
+}
+
+.audit-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.audit-entry {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.audit-entry.audit-deny {
+  border-color: #e3b3ac;
+  background: #fbf1ef;
+}
+
+.audit-entry.audit-allow {
+  border-color: var(--line);
+  background: #f7f8f3;
+}
+
+.audit-entry-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.audit-decision {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 2px 6px;
+  border-radius: 999px;
+}
+
+.audit-deny .audit-decision {
+  background: #ac4343;
+  color: #fff;
+}
+
+.audit-allow .audit-decision {
+  background: #4c7a4f;
+  color: #fff;
+}
+
+.audit-resource {
+  color: #898a83;
+  font-size: 12px;
+  margin-left: auto;
+}
+
+.audit-reason,
+.audit-taint {
+  font-size: 12px;
+  color: #5c5d56;
+  margin: 4px 0 0;
+}
+
+.audit-taint {
+  color: #ac4343;
+}
+
 label {
   display: block;
   color: #575851;

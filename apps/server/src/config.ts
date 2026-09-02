@@ -45,6 +45,8 @@ const envSchema = z.object({
     .url()
     .default("https://ark.cn-beijing.volces.com/api/v3"),
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  BULKHEAD_SIDECAR_URL: z.string().url().default("http://127.0.0.1:8787"),
+  BULKHEAD_SIDECAR_TIMEOUT_MS: z.coerce.number().int().min(100).default(5_000),
 });
 
 export type AppConfig = ReturnType<typeof loadConfig>;
@@ -88,6 +90,8 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env) {
     arkModel: env.ARK_MODEL?.trim() ?? "",
     arkBaseUrl: env.ARK_BASE_URL.replace(/\/+$/, ""),
     nodeEnv: env.NODE_ENV,
+    bulkheadSidecarUrl: env.BULKHEAD_SIDECAR_URL.replace(/\/+$/, ""),
+    bulkheadSidecarTimeoutMs: env.BULKHEAD_SIDECAR_TIMEOUT_MS,
   };
 }
 

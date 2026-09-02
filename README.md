@@ -8,9 +8,11 @@ Run it locally with Docker, Colima, or rootless Podman, or deploy it to
 Volcengine ECS.
 
 > [!WARNING]
-> This is a single-user proof of concept. It intentionally has no identity,
-> tracing, audit, or hardened sandbox middleware. Do not use production data or
-> credentials. See [SECURITY.md](SECURITY.md).
+> This is a single-user proof of concept. The base platform intentionally has
+> no identity, tracing, audit, or hardened sandbox middleware — this fork adds
+> one team-designed capability (Bulkhead, see below) at the Runtime dispatch
+> and workspace boundary; it is not a general hardening of every seam. Do not
+> use production data or credentials. See [SECURITY.md](SECURITY.md).
 
 ## Screenshots
 
@@ -30,11 +32,16 @@ Volcengine ECS.
 - Persistent Agent workspaces and Codex sessions
 - Disposable Docker, Colima, or Podman container for each local turn
 - Docker and Terraform deployment paths for Volcengine ECS
+- **Bulkhead middleware**: per-Agent capabilities gating Runtime dispatch,
+  taint-tracked reads of shared workspace files, a capability-gated notify
+  sink, and a tamper-evident audit trail visible from the UI — see
+  [docs/BULKHEAD.md](docs/BULKHEAD.md)
 
 ## Requirements
 
 - Node.js 22+
 - npm 10+
+- Python 3.10+ (runs the Bulkhead middleware sidecar — see [docs/BULKHEAD.md](docs/BULKHEAD.md))
 - Docker, Colima, or Podman
 - A Volcengine Ark API key and endpoint that supports the Responses API
 
@@ -44,11 +51,13 @@ Codex CLI is included in the Runtime image and is not required on the host.
 
 ### 1. Check the local tools
 
-Install Node.js 22+ and one supported container engine, then verify them:
+Install Node.js 22+, Python 3.10+, and one supported container engine, then
+verify them:
 
 ```bash
 node --version
 npm --version
+python3 --version       # runs the Bulkhead middleware sidecar
 docker --version        # Docker Desktop, Docker Engine, or Colima
 podman --version        # Use this instead when running Podman
 ```
@@ -207,6 +216,8 @@ cp deploy/volcengine/terraform.tfvars.example \
 | `CODEX_SANDBOX_MODE` | `workspace-write` | Codex inner sandbox mode. |
 | `CODEX_TIMEOUT_MS` | `600000` | Maximum duration of one turn. |
 | `LOCAL_POC_DATA_ROOT` | Platform-specific | Local metadata, workspace, and session directory. |
+| `BULKHEAD_SIDECAR_URL` | `http://127.0.0.1:8787` | Bulkhead middleware sidecar address. |
+| `BULKHEAD_SIDECAR_TIMEOUT_MS` | `5000` | Timeout for mediated calls before failing closed. |
 
 See [.env.example](.env.example) for all Runtime and resource-limit options.
 
@@ -216,6 +227,7 @@ See [.env.example](.env.example) for all Runtime and resource-limit options.
 flowchart LR
     UI["React Web UI"] --> API["Fastify control plane"]
     API --> Store["JSON metadata and Agent workspaces"]
+    API --> Bulkhead["Bulkhead sidecar: capability + taint mediation"]
     API --> Runtime{"Runtime provider"}
     Runtime -->|Local POC| Container["Disposable Docker / Colima / Podman container"]
     Runtime -->|ECS profile| Codex["Codex CLI in application container"]
@@ -224,15 +236,18 @@ flowchart LR
 ```
 
 The first turn uses `codex exec`; later turns resume the stored Codex thread.
-Deleting an Agent archives its workspace under `workspaces/.deleted/`.
+Deleting an Agent archives its workspace under `workspaces/.deleted/` and
+revokes its Bulkhead capabilities.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for component and extension
-boundaries.
+boundaries, and [docs/BULKHEAD.md](docs/BULKHEAD.md) for the middleware
+architecture, demo script, and honest limitations.
 
 ## Validation
 
 ```bash
 npm run check
+python -m unittest discover -s middleware/bulkhead/tests
 terraform fmt -check -recursive deploy/volcengine
 docker compose config
 ```
@@ -240,6 +255,7 @@ docker compose config
 ## Documentation
 
 - [Architecture](docs/ARCHITECTURE.md)
+- [Bulkhead middleware](docs/BULKHEAD.md)
 - [Local POC](docs/LOCAL_POC.md)
 - [Deployment](docs/DEPLOYMENT.md)
 - [Hackathon extension guide](docs/HACKATHON_EXTENSION_GUIDE.md)
