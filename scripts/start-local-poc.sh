@@ -179,5 +179,13 @@ cleanup
 log "Building the local Web and API."
 npm run build
 
-log "Open http://localhost:$PORT"
+log "========================================================================="
+log "Agent Launchpad is ready. Open http://localhost:$PORT"
+log ""
+log "Pattern and runtime layers are deterministic and always enforced."
+log "Semantic layer requested: ${POLICY_SEMANTIC:-auto} (in auto it engages only"
+log "  when Ark is configured; GET /api/policy reports what is actually armed,"
+log "  and the console sidebar shows the live rule counts)."
+log "========================================================================="
+
 npm start

@@ -14,3 +14,14 @@ export class RunCancelledError extends Error {
     this.name = "RunCancelledError";
   }
 }
+
+export class RuntimeActionBlockedError extends Error {
+  constructor(
+    public readonly command: string,
+    public readonly ruleId: string,
+    reason: string,
+  ) {
+    super(reason);
+    this.name = "RuntimeActionBlockedError";
+  }
+}

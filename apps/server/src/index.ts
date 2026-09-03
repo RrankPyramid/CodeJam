@@ -17,7 +17,7 @@ if (process.env.BULKHEAD_AUTOSTART !== "0") {
 }
 
 const store = new JsonStore(path.join(config.dataDirectory, "launchpad.json"));
-const workspaces = new WorkspaceManager(config.workspaceRoot);
+const workspaces = new WorkspaceManager(config.workspaceRoot, config.seedDemoFixtures);
 const runner = createRunner(config);
 const middleware = createMiddlewareClient(
   config.bulkheadSidecarUrl,

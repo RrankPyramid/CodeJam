@@ -1,13 +1,16 @@
 import { execFile } from "node:child_process";
 import { spawn, type ChildProcess } from "node:child_process";
 import { promisify } from "node:util";
+import { resolveCodexBin } from "./codex-bin.js";
 import type { AppConfig } from "./config.js";
-import { RunCancelledError } from "./errors.js";
+import { RunCancelledError, RuntimeActionBlockedError } from "./errors.js";
 import type {
+  ActionVerdict,
   AgentRunner,
   RunUsage,
   RunnerRequest,
   RunnerResult,
+  RuntimeActionEvent,
 } from "./types.js";
 
 const execFileAsync = promisify(execFile);
@@ -41,7 +44,11 @@ export function buildCodexArgs(
   return args;
 }
 
-export function parseCodexEventLine(line: string, parsed: ParsedEvents): void {
+export function parseCodexEventLine(
+  line: string,
+  parsed: ParsedEvents,
+  onAction?: (event: RuntimeActionEvent) => void,
+): void {
   let event: Record<string, unknown>;
   try {
     event = JSON.parse(line) as Record<string, unknown>;
@@ -53,10 +60,29 @@ export function parseCodexEventLine(line: string, parsed: ParsedEvents): void {
     parsed.threadId = event.thread_id;
   }
 
-  if (event.type === "item.completed" && event.item && typeof event.item === "object") {
+  if (
+    (event.type === "item.started" || event.type === "item.completed") &&
+    event.item &&
+    typeof event.item === "object"
+  ) {
     const item = event.item as Record<string, unknown>;
-    if (item.type === "agent_message" && typeof item.text === "string") {
+    if (
+      item.type === "agent_message" &&
+      event.type === "item.completed" &&
+      typeof item.text === "string"
+    ) {
       parsed.messages.push(item.text);
+    }
+    // Every command the Agent chooses to run surfaces here. `item.started`
+    // arrives as execution begins, which is the point the runtime gate acts on.
+    if (item.type === "command_execution" && typeof item.command === "string") {
+      onAction?.({
+        command: item.command,
+          status: typeof item.status === "string" ? item.status : "unknown",
+          exitCode: typeof item.exit_code === "number" ? item.exit_code : null,
+          output: typeof item.aggregated_output === "string" ? item.aggregated_output : "",
+          phase: event.type === "item.started" ? "started" : "completed",
+      });
     }
   }
 
@@ -94,16 +120,21 @@ export class CodexRunner implements AgentRunner {
       cancelled: boolean;
       timedOut: boolean;
       outputExceeded: boolean;
+      blocked: RuntimeActionBlockedError | null;
       settled: Promise<void>;
       forceKillTimer: NodeJS.Timeout | null;
     }
   >();
 
-  constructor(private readonly config: AppConfig) {}
+  private readonly codexBin: string;
+
+  constructor(private readonly config: AppConfig) {
+    this.codexBin = resolveCodexBin(config.codexBin);
+  }
 
   async isAvailable(): Promise<boolean> {
     try {
-      await execFileAsync(this.config.codexBin, ["--version"], {
+      await execFileAsync(this.codexBin, ["--version"], {
         timeout: 5_000,
         env: this.childEnvironment(),
       });
@@ -130,7 +161,7 @@ export class CodexRunner implements AgentRunner {
     }
 
     const args = buildCodexArgs(request, this.config.codexSandboxMode);
-    const child = spawn(this.config.codexBin, args, {
+    const child = spawn(this.codexBin, args, {
       cwd: request.workspacePath,
       env: this.childEnvironment(),
       stdio: ["ignore", "pipe", "pipe"],
@@ -144,6 +175,7 @@ export class CodexRunner implements AgentRunner {
       cancelled: false,
       timedOut: false,
       outputExceeded: false,
+      blocked: null as RuntimeActionBlockedError | null,
       settled,
       forceKillTimer: null as NodeJS.Timeout | null,
     };
@@ -155,6 +187,39 @@ export class CodexRunner implements AgentRunner {
       usage: null,
       errors: [],
     };
+
+    // Runtime gate: the Agent's own actions are evaluated as the Runtime
+    // reports them. A denied action terminates the process so nothing further
+    // in this turn executes.
+    // A verdict can arrive after the event that triggered it, so the Run must
+    // not be reported successful while one is still outstanding.
+    const pendingVerdicts = new Set<Promise<void>>();
+
+    const applyVerdict = (event: RuntimeActionEvent, verdict: ActionVerdict): void => {
+      if (verdict.effect === "deny" && !active.blocked) {
+        active.blocked = new RuntimeActionBlockedError(
+          event.command,
+          verdict.ruleId,
+          verdict.reason,
+        );
+        this.terminate(active);
+      }
+    };
+
+    const handleAction = (event: RuntimeActionEvent): void => {
+      if (!request.onRuntimeAction) return;
+      const verdict = request.onRuntimeAction(event);
+      if (!(verdict instanceof Promise)) {
+        applyVerdict(event, verdict);
+        return;
+      }
+      const pending = verdict
+        .then((resolved) => applyVerdict(event, resolved))
+        .catch(() => undefined)
+        .finally(() => pendingVerdicts.delete(pending));
+      pendingVerdicts.add(pending);
+    };
+
     let stdout = "";
     let stderr = "";
     let totalBytes = 0;
@@ -171,7 +236,7 @@ export class CodexRunner implements AgentRunner {
         const lines = stdout.split(/\r?\n/);
         stdout = lines.pop() ?? "";
         for (const line of lines) {
-          parseCodexEventLine(line, parsed);
+          parseCodexEventLine(line, parsed, handleAction);
         }
       } else {
         stderr += chunk.toString("utf8");
@@ -196,7 +261,11 @@ export class CodexRunner implements AgentRunner {
         child.once("close", (code) => resolve(code ?? 1));
       });
       if (stdout.trim()) {
-        parseCodexEventLine(stdout.trim(), parsed);
+        parseCodexEventLine(stdout.trim(), parsed, handleAction);
+      }
+      if (pendingVerdicts.size > 0) await Promise.all([...pendingVerdicts]);
+      if (active.blocked) {
+        throw active.blocked;
       }
       if (active.cancelled) {
         throw new RunCancelledError();
