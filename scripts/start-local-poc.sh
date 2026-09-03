@@ -74,6 +74,12 @@ command -v node >/dev/null 2>&1 || {
   exit 2
 }
 
+command -v python3 >/dev/null 2>&1 || {
+  log "python3 (3.10+) is required to run the Bulkhead middleware sidecar."
+  log "See middleware/bulkhead/README.md."
+  exit 2
+}
+
 node_major="$(node -p 'Number(process.versions.node.split(".")[0])')"
 if (( node_major < 22 )); then
   log "Node.js 22+ is required; found $(node --version)."
@@ -173,5 +179,13 @@ cleanup
 log "Building the local Web and API."
 npm run build
 
-log "Open http://localhost:$PORT"
+log "========================================================================="
+log "Agent Launchpad is ready. Open http://localhost:$PORT"
+log ""
+log "Pattern and runtime layers are deterministic and always enforced."
+log "Semantic layer requested: ${POLICY_SEMANTIC:-auto} (in auto it engages only"
+log "  when Ark is configured; GET /api/policy reports what is actually armed,"
+log "  and the console sidebar shows the live rule counts)."
+log "========================================================================="
+
 npm start

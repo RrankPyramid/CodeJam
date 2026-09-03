@@ -4,13 +4,17 @@ dist/
 .env.production
 .data/
 .local/
+.demo-*/
 data/
 workspaces/
 codex-home/
 coverage/
 *.log
+local-ui.png
 *.tsbuildinfo
 .DS_Store
 deploy/volcengine/.terraform/
 deploy/volcengine/*.tfstate*
 deploy/volcengine/terraform.tfvars
+__pycache__/
+*.pyc

@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import type { AppConfig } from "./config.js";
 import { HttpError } from "./errors.js";
+import { listPolicyRules } from "./policy.js";
 import type { AgentService } from "./agent-service.js";
 
 const agentIdParams = z.object({ id: z.string().uuid() });
@@ -14,21 +15,21 @@ const createAgentBody = z.object({
   name: z.string().trim().min(1).max(80),
   description: z.string().max(500).optional(),
   instructions: z.string().max(10_000).optional(),
-});
+}).strict();
 const updateAgentBody = createAgentBody.partial().refine(
   (value) => Object.keys(value).length > 0,
   "At least one field is required",
 );
 const messageBody = z.object({
   content: z.string().trim().min(1).max(50_000),
-});
+}).strict();
 
 export async function createApp(
   config: AppConfig,
   service: AgentService,
 ): Promise<FastifyInstance> {
   const app = Fastify({
-    logger: {
+    logger: config.nodeEnv === "test" ? false : {
       level: config.logLevel,
       redact: ["req.headers.authorization", "req.headers.cookie"],
     },
@@ -43,10 +44,20 @@ export async function createApp(
   });
 
   app.addHook("onRequest", async (request, reply) => {
+    // Enterprise security headers for all routes
+    reply.header("X-Content-Type-Options", "nosniff");
+    reply.header("X-Frame-Options", "DENY");
+    // HSTS is inert over the loopback HTTP this demo serves, but correct behind
+    // the TLS terminator a deployment would put in front of it.
+    reply.header("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+    // Distributed tracing correlation ID
+    reply.header("X-Trace-Id", request.id);
+
     if (
       !config.authToken ||
       !request.url.startsWith("/api/") ||
       request.url === "/api/health" ||
+      request.url === "/health" ||
       request.url === "/api/auth"
     ) {
       return;
@@ -62,6 +73,11 @@ export async function createApp(
       return reply.code(401).send({ error: "Authentication required" });
     }
   });
+
+  app.get("/health", async () => ({
+    ok: true,
+    service: "volc-agent-launchpad",
+  }));
 
   app.get("/api/health", async () => ({
     ok: true,
@@ -126,6 +142,28 @@ export async function createApp(
   app.get("/api/runs/:id", async (request) => {
     const { id } = runIdParams.parse(request.params);
     return { run: service.getRun(id) };
+  });
+
+  // Bulkhead audits an Agent: its capabilities, taint and mediated calls.
+  app.get("/api/agents/:id/audit", async (request) => {
+    const { id } = agentIdParams.parse(request.params);
+    return service.getAudit(id);
+  });
+
+  // The policy gate audits a Run: which layer decided, on what evidence.
+  app.get("/api/runs/:id/audit", async (request) => {
+    const { id } = runIdParams.parse(request.params);
+    return { audit: service.getAuditRecord(id) };
+  });
+
+  app.get("/api/metrics", async (request, reply) => {
+    return reply.type("text/plain").send(service.getMetrics());
+  });
+
+  app.get("/api/policy", async (request, reply) => {
+    // The policy rules are static at runtime; heavily cache them for UI performance
+    reply.header("Cache-Control", "public, max-age=3600");
+    return { rules: listPolicyRules() };
   });
 
   if (config.nodeEnv === "production") {
